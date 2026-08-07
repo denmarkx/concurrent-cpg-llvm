@@ -15,6 +15,8 @@ set(SOURCES
 	graph/base/GraphNode.cxx
 	graph/base/NodeManager.cxx
 	graph/nodes/FunctionNode.cxx
+	graph/nodes/BasicBlockNode.cxx
+	graph/nodes/AllocaNode.cxx
 	parsing/GraphParserPass.cxx
 )
 
