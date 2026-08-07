@@ -13,6 +13,7 @@ llvm_map_components_to_libnames(LLVM_LIBS ${LLVM_LINK_COMPONENTS})
 
 set(SOURCES
 	graph/base/GraphNode.cxx
+	graph/base/NodeManager.cxx
 	graph/nodes/FunctionNode.cxx
 	parsing/GraphParserPass.cxx
 )
