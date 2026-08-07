@@ -2,12 +2,35 @@
 
 struct GraphNode;
 
+#include "parsing/GraphParserPass.h"
+
+#include <llvm/ADT/DenseMap.h>
+#include <llvm/IR/Value.h>
 #include <vector>
 
 class NodeManager {
 public:
+    GraphNode* getOrCreateNode(const llvm::Value *value);
+
+private:
     void registerNode(const GraphNode*);
 
 private:
+    friend GraphParserPass;
+
+    GraphNode* handleInstruction(const llvm::Instruction&);
+        
+    template <typename T, typename U>
+    std::enable_if_t<std::is_base_of_v<GraphNode, T>, T*>
+    createNode(const llvm::Value &v) {
+        const U *specInstr = llvm::dyn_cast<U>(&v);
+        T *node = new T(specInstr, this);
+
+        registerNode(node);
+        return node;
+    }
+
+private:
+    llvm::DenseMap<const llvm::Value*, GraphNode*> _value2NodeMap;
     std::vector<const GraphNode*> _nodes;
 };
