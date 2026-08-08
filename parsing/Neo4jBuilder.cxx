@@ -56,13 +56,16 @@ void Neo4jBuilder::persist(const NodeManager &nodeMgr) {
             "CALL apoc.create.node(row.label, apoc.map.removeKey(row, 'label')) "
             "YIELD node "
             "RETURN node";
-        std::cout << query << "\n";
         executeQuery(query);
     }
 }
 
 void Neo4jBuilder::executeQuery(const std::string &query) {
     neo4j_result_stream_t *result = neo4j_run(_connection, query.c_str(), neo4j_null);
+    if (neo4j_check_failure(result)) {
+        std::cerr << "\nFailed to execute query:\n";
+        std::cerr << neo4j_error_message(result) << "\n";
+    }
     neo4j_close_results(result);
 }
 
