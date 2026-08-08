@@ -13,6 +13,10 @@ GraphNode* NodeManager::getOrCreateNode(const llvm::Value *value) {
     return nullptr;
 }
 
+const std::vector<const GraphNode*>& NodeManager::getAllNodes() const {
+    return _nodes;
+}
+
 GraphNode* NodeManager::handleInstruction(const llvm::Instruction &instr) {
     switch(instr.getOpcode()) {
         case llvm::Instruction::Alloca: {

@@ -11,6 +11,7 @@ struct GraphNode;
 class NodeManager {
 public:
     GraphNode* getOrCreateNode(const llvm::Value *value);
+    const std::vector<const GraphNode*>& getAllNodes() const;
 
 private:
     void registerNode(const GraphNode*);

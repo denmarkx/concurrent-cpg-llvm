@@ -18,6 +18,9 @@ public:
         std::vector<std::string> labels
     );
 
+    inline const std::string& getName() const;
+    const std::vector<std::string>& getLabels() const;
+
 private:
     const llvm::Value *_value;
     const NodeManager* _nodeMgr;

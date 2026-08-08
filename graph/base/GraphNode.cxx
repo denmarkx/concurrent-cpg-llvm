@@ -13,3 +13,6 @@ GraphNode::GraphNode(
     _name(std::move(name)),
     _labels(std::move(labels))
 {}
+
+inline const std::string& GraphNode::getName() const { return _name; }
+const std::vector<std::string>& GraphNode::getLabels() const { return _labels; }

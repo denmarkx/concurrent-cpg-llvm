@@ -18,8 +18,9 @@ set(SOURCES
 	graph/nodes/BasicBlockNode.cxx
 	graph/nodes/AllocaNode.cxx
 	parsing/GraphParserPass.cxx
+	parsing/Neo4jBuilder.cxx
 )
 
 add_executable(CCPG main.cxx ${SOURCES})
-target_link_libraries(CCPG PUBLIC ${LLVM_LIBS})
+target_link_libraries(CCPG PUBLIC ${LLVM_LIBS} neo4j-client)
 target_include_directories(CCPG PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
