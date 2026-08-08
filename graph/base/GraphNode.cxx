@@ -14,5 +14,14 @@ GraphNode::GraphNode(
     _labels(std::move(labels))
 {}
 
+void GraphNode::addProperty(NodeProperty propId, std::string value) {
+    _properties[propId] = value;
+}
+
+void GraphNode::addProperties(NodePropertyMapType&& properties) {
+    _properties.merge(std::move(properties));
+}
+
 inline const std::string& GraphNode::getName() const { return _name; }
-const std::vector<std::string>& GraphNode::getLabels() const { return _labels; }
+const NodeLabelType& GraphNode::getLabels() const { return _labels; }
+const NodePropertyMapType& GraphNode::getProperties() const { return _properties; }

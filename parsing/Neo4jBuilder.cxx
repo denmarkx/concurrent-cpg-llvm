@@ -1,4 +1,5 @@
 #include "Neo4jBuilder.h"
+#include "graph/base/GraphInfo.h"
 #include "graph/base/GraphNode.h"
 
 #include <algorithm>
@@ -47,7 +48,11 @@ void Neo4jBuilder::persist(const NodeManager &nodeMgr) {
                 if (j != (labels.size()-1))
                     data << ", ";
             }
-            data << "]}";
+            data << "],";
+
+            for (auto &[propId, v] : nodes[i]->getProperties()) 
+                data << node_property_string(propId) << ": '" << v << "', ";
+            data << "name: 'todo'}";
         }
         data << "]";
 
