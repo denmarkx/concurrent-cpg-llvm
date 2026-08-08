@@ -12,6 +12,7 @@ class NodeManager {
 public:
     GraphNode* getOrCreateNode(const llvm::Value *value);
     const std::vector<const GraphNode*>& getAllNodes() const;
+    unsigned int getNextID();
 
 private:
     void registerNode(const GraphNode*);
@@ -34,4 +35,6 @@ private:
 private:
     llvm::DenseMap<const llvm::Value*, GraphNode*> _value2NodeMap;
     std::vector<const GraphNode*> _nodes;
+
+    unsigned int _idCounter = 0;
 };

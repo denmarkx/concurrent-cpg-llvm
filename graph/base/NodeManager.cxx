@@ -13,6 +13,10 @@ GraphNode* NodeManager::getOrCreateNode(const llvm::Value *value) {
     return nullptr;
 }
 
+unsigned int NodeManager::getNextID() {
+    return _idCounter++;
+}
+
 const std::vector<const GraphNode*>& NodeManager::getAllNodes() const {
     return _nodes;
 }

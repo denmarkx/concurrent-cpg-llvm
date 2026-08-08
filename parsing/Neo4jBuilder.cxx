@@ -1,10 +1,11 @@
 #include "Neo4jBuilder.h"
-#include "graph/base/GraphInfo.h"
+#include "graph/base/GraphEdge.h"
 #include "graph/base/GraphNode.h"
 
 #include <algorithm>
 #include <iostream>
 #include <sstream>
+#include <vector>
 
 Neo4jBuilder::Neo4jBuilder(const std::string &username, const std::string &password) {
     neo4j_client_init();
@@ -30,6 +31,9 @@ void Neo4jBuilder::persist(const NodeManager &nodeMgr) {
 
     auto nodes = nodeMgr.getAllNodes();
 
+    /*
+     * Nodes
+    */
     size_t numBatches = (nodes.size() + _batchSize - 1) / _batchSize;
     for (size_t batch = 0; batch < numBatches; batch++) {
         size_t start = batch * _batchSize;
@@ -42,7 +46,8 @@ void Neo4jBuilder::persist(const NodeManager &nodeMgr) {
             if (i > start) data << ",";
             auto labels = nodes[i]->getLabels();
 
-            data << "{label: [";
+            data << "{id: '" << nodes[i]->getID() << "', ";
+            data << "label: [";
             for (size_t j = 0; j < labels.size(); j++) {
                 data << "'" << labels[j] << "'";
                 if (j != (labels.size()-1))
@@ -61,6 +66,61 @@ void Neo4jBuilder::persist(const NodeManager &nodeMgr) {
             "CALL apoc.create.node(row.label, apoc.map.removeKey(row, 'label')) "
             "YIELD node "
             "RETURN node";
+        executeQuery(query);
+    }
+
+    /*
+     * Edges
+    */
+
+    // We keep a running list of edges with respect to the main graph
+    // to avoid having the NM be responsible for it.
+    std::vector<const GraphEdge*> edges;
+
+    for (const auto &node : nodes)
+        for (const auto &edge : node->getEdges())
+            // SAFETY: It's ok to do this because GraphNode::_edges won't be mutated at this point
+            // ..and the NM (and by extension, nodes) is still alive.
+            edges.push_back(&edge);
+
+    size_t numEdgeBatches = (edges.size() + _batchSize - 1) / _batchSize;
+    for (size_t batch = 0; batch < numEdgeBatches; batch++) {
+        size_t start = batch * _batchSize;
+        size_t end = std::min(start + _batchSize, edges.size());
+
+        std::ostringstream data;
+        data << "[";
+
+        for (size_t i = start; i < end; i++) {
+            if (i > start) data << ",";
+
+            const GraphEdge* edge = edges[i];
+            data
+                << "{"
+                << "from:'" << edge->start << "',"
+                << "type:'" << edge_type_string(edge->type) << "',"
+                << "to:'" << edge->end << "',";
+
+            data <<  "props:{";
+
+            int j = 0;
+            for (auto &[propId, v] : edge->properties) {
+                data << edge_property_string(propId) << ": '" << v << "'";
+                if (j != edge->properties.size()-1)
+                    data << ", ";
+            }
+
+            data << "}}";
+        }
+
+        data << "]";
+
+        const std::string query = 
+            "UNWIND " + data.str() + " AS row "
+            "MATCH (a {id: row.from}), (b {id: row.to}) "
+            "CALL apoc.create.relationship(a, row.type, row.props, b)"
+            "YIELD rel "
+            "RETURN count(rel)";
         executeQuery(query);
     }
 }

@@ -6,5 +6,5 @@
 
 class AllocaNode : public GraphNode {
 public:
-    AllocaNode(const llvm::AllocaInst*, const NodeManager*);
+    AllocaNode(const llvm::AllocaInst*, NodeManager*);
 };

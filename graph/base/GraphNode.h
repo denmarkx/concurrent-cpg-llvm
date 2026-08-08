@@ -3,39 +3,51 @@
 #include "llvm/IR/Value.h"
 
 #include "graph/base/GraphInfo.h"
+#include "graph/base/GraphEdge.h"
 #include "graph/base/NodeManager.h"
 
 #include <unordered_map>
 #include <string>
 #include <vector>
 
+struct GraphEdge;
+
 typedef std::unordered_map<NodeProperty, std::string> NodePropertyMapType;
 typedef std::vector<std::string> NodeLabelType;
+typedef std::vector<GraphEdge> NodeEdgeType;
 
 class GraphNode {
 public:
     GraphNode(
         const llvm::Value* value,
-        const NodeManager* nodeMgr,
+        NodeManager* nodeMgr,
         NodeType nodeType,
         std::string name,
         std::vector<std::string> labels
     );
 
     inline const std::string& getName() const;
+    const unsigned int getID() const;
+
     const NodeLabelType& getLabels() const;
     const NodePropertyMapType& getProperties() const;
+    const NodeEdgeType& getEdges() const;
 
 protected:
     void addProperty(NodeProperty, std::string);
     void addProperties(NodePropertyMapType&&);
 
+    void addEdge(const GraphNode*, EdgeType, EdgePropertyMapType&&);
+    void addEdge(const GraphNode*, EdgeType);
+
 private:
+    const unsigned int _id;
     const llvm::Value *_value;
     const NodeManager* _nodeMgr;
-    const NodeType _nodeType = NodeType::UNDEFINED;
+    const NodeType _nodeType = NodeType::UNDEFINED_NODE;
 
     std::string _name;
     NodeLabelType _labels;
     NodePropertyMapType _properties;
+    NodeEdgeType _edges;
 };

@@ -6,5 +6,5 @@
 
 class FunctionNode : public GraphNode {
 public:
-    FunctionNode(const llvm::Function*, const NodeManager*);
+    FunctionNode(const llvm::Function*, NodeManager*);
 };
