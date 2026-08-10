@@ -1,6 +1,7 @@
 #include "NodeManager.h"
 
 #include "graph/nodes/AllocaNode.h"
+#include "graph/nodes/ConstantIntNode.h"
 #include "graph/nodes/StoreNode.h"
 
 #include "llvm/ADT/TypeSwitch.h"
@@ -33,11 +34,17 @@ const std::vector<const GraphNode*>& NodeManager::getAllNodes() const {
 }
 
 GraphNode* NodeManager::handleValue(const llvm::Value &value) {
+    GraphNode *node = nullptr;
+
     llvm::TypeSwitch<const llvm::Value *>(&value)
+        .Case<llvm::ConstantInt>([&](const llvm::ConstantInt *v) {
+            node = createNode<ConstantIntNode, llvm::ConstantInt>(*v);
+        })
         .Default([](const llvm::Value* v) { 
             llvm::outs() << "Unhandled value type: " << *v << "\n";
         });
-    return nullptr;
+
+    return node;
 }
 
 GraphNode* NodeManager::handleInstruction(const llvm::Instruction &instr) {

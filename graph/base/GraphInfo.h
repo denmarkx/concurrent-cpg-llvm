@@ -10,6 +10,7 @@ enum NodeType {
     BASIC_BLOCK,
     ALLOCA,
     STORE,
+    CONSTANT_INT,
 };
 
 enum EdgeType {
