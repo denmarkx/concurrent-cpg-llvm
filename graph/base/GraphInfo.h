@@ -1,8 +1,10 @@
 #pragma once
 
-#include "llvm/IR/Type.h"
 #include "llvm/Support/AtomicOrdering.h"
 #include "llvm/Support/raw_ostream.h"
+#include "llvm/IR/Value.h"
+#include "llvm/IR/Type.h"
+
 #include <string_view>
 #include <variant>
 
@@ -59,7 +61,14 @@ constexpr std::string_view edge_property_string(EdgeProperty prop) {
     }
 };
 
-inline std::string getLLVMString(const llvm::Type* type) {
+template<typename T>
+std::string getLLVMString(const T type) {
+    static_assert(
+        std::is_base_of_v<llvm::Type, std::remove_pointer_t<T>> ||
+        std::is_base_of_v<llvm::Value, std::remove_pointer_t<T>>,
+        "T must be derived from llvm::Type or Value."
+    );
+
     std::string stream;
     llvm::raw_string_ostream os(stream);
     type->print(os);
