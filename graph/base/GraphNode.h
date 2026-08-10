@@ -12,8 +12,8 @@
 
 struct GraphEdge;
 
-typedef std::unordered_map<NodeProperty, std::string> NodePropertyMapType;
-typedef std::vector<std::string> NodeLabelType;
+typedef std::unordered_map<NodeProperty, StringType> NodePropertyMapType;
+typedef std::vector<std::string_view> NodeLabelType;
 typedef std::vector<GraphEdge> NodeEdgeType;
 
 class GraphNode {
@@ -23,7 +23,7 @@ public:
         NodeManager* nodeMgr,
         NodeType nodeType,
         std::string name,
-        std::vector<std::string> labels
+        std::vector<std::string_view> labels
     );
 
     const std::string& getName() const;
@@ -34,7 +34,7 @@ public:
     const NodeEdgeType& getEdges() const;
 
 protected:
-    void addProperty(NodeProperty, std::string);
+    void addProperty(NodeProperty, StringType);
     void addProperties(NodePropertyMapType&&);
 
     void addEdge(const GraphNode&, EdgeType, EdgePropertyMapType&&);

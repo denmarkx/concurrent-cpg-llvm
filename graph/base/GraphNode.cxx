@@ -5,7 +5,7 @@ GraphNode::GraphNode(
     NodeManager* nodeMgr,
     NodeType nodeType,
     std::string name,
-    std::vector<std::string> labels
+    std::vector<std::string_view> labels
 ) :
     _id(nodeMgr->getNextID()),
     _value(value),
@@ -15,8 +15,8 @@ GraphNode::GraphNode(
     _labels(std::move(labels))
 {}
 
-void GraphNode::addProperty(NodeProperty propId, std::string value) {
-    _properties[propId] = value;
+void GraphNode::addProperty(NodeProperty propId, StringType value) {
+    _properties[propId] = std::move(value);
 }
 
 void GraphNode::addProperties(NodePropertyMapType&& properties) {
