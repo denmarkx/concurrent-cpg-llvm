@@ -39,11 +39,13 @@ protected:
 
     void addEdge(const GraphNode&, EdgeType, EdgePropertyMapType&&);
     void addEdge(const GraphNode&, EdgeType);
+    void addEdge(const llvm::Value*, EdgeType, EdgePropertyMapType&&);
+    void addEdge(const llvm::Value*, EdgeType);
 
 private:
     const unsigned int _id;
     const llvm::Value *_value;
-    const NodeManager* _nodeMgr;
+    NodeManager* _nodeMgr;
     const NodeType _nodeType = NodeType::UNDEFINED_NODE;
 
     std::string _name;

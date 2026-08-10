@@ -23,12 +23,22 @@ void GraphNode::addProperties(NodePropertyMapType&& properties) {
     _properties.merge(std::move(properties));
 }
 
-void GraphNode::addEdge(const GraphNode &end, EdgeType type, EdgePropertyMapType&& properties) {
+void GraphNode::addEdge(const GraphNode& end, EdgeType type, EdgePropertyMapType&& properties) {
     _edges.push_back(GraphEdge { this->getID(), end.getID(), type, std::move(properties) });
 }
 
-void GraphNode::addEdge(const GraphNode &end, EdgeType type) {
+void GraphNode::addEdge(const GraphNode& end, EdgeType type) {
     _edges.push_back(GraphEdge { this->getID(), end.getID(), type, {}});
+}
+
+void GraphNode::addEdge(const llvm::Value* end, EdgeType type, EdgePropertyMapType&& properties) {
+    GraphNode &endNode = _nodeMgr->getOrCreateNode(end);
+    addEdge(endNode, type, std::move(properties));
+}
+
+void GraphNode::addEdge(const llvm::Value* end, EdgeType type) {
+    GraphNode &endNode = _nodeMgr->getOrCreateNode(end);
+    addEdge(endNode, type);
 }
 
 const std::string& GraphNode::getName() const { return _name; }
