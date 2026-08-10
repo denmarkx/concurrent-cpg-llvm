@@ -2,12 +2,14 @@
 
 #include "graph/nodes/AllocaNode.h"
 #include "graph/nodes/ConstantIntNode.h"
+#include "graph/nodes/LoadNode.h"
 #include "graph/nodes/StoreNode.h"
 
 #include "llvm/ADT/TypeSwitch.h"
 
-void NodeManager::registerNode(const GraphNode *node) {
+void NodeManager::registerNode(const llvm::Value *v, GraphNode *node) {
     _nodes.push_back(node);
+    _value2NodeMap[v] = node;
 }
 
 GraphNode& NodeManager::getOrCreateNode(const llvm::Value *value) {
@@ -51,6 +53,7 @@ GraphNode* NodeManager::handleInstruction(const llvm::Instruction &instr) {
     switch(instr.getOpcode()) {
         case llvm::Instruction::Alloca: { return createNode<AllocaNode, llvm::AllocaInst>(instr); }
         case llvm::Instruction::Store: { return createNode<StoreNode, llvm::StoreInst>(instr); }
+        case llvm::Instruction::Load: { return createNode<LoadNode, llvm::LoadInst>(instr); }
 
         default:
             llvm::outs() << "Unhandled instruction type: " << instr.getOpcodeName() << "\n";

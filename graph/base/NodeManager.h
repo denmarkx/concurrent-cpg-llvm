@@ -15,7 +15,7 @@ public:
     unsigned int getNextID();
 
 private:
-    void registerNode(const GraphNode*);
+    void registerNode(const llvm::Value*, GraphNode*);
 
 private:
     friend GraphParserPass;
@@ -29,7 +29,7 @@ private:
         const U *specInstr = llvm::dyn_cast<U>(&v);
         T *node = new T(specInstr, this);
 
-        registerNode(node);
+        registerNode(&v, node);
         return node;
     }
 

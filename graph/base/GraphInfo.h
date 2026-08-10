@@ -16,13 +16,25 @@ enum NodeType {
     BASIC_BLOCK,
     ALLOCA,
     STORE,
+    LOAD,
+    GEP,
+    FENCE,
+    CMPXCHG,
+    RMW,
     CONSTANT_INT,
+    RETURN,
+    BRANCH,
+    RESUME,
+    SWITCH,
+    CALL,
+    PHI,
 };
 
 enum EdgeType {
     UNDEFINED_EDGE,
     LHS,
     RHS,
+    LOAD_FROM,
 };
 
 enum NodeProperty {
@@ -41,6 +53,7 @@ constexpr std::string_view edge_type_string(EdgeType type) {
     switch(type) {
         case EdgeType::LHS: return "LHS";
         case EdgeType::RHS: return "RHS";
+        case EdgeType::LOAD_FROM: return "LOAD_FROM";
         default: return "Unknown";
     }
 };
