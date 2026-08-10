@@ -10,7 +10,7 @@ struct GraphNode;
 
 class NodeManager {
 public:
-    GraphNode* getOrCreateNode(const llvm::Value *value);
+    GraphNode& getOrCreateNode(const llvm::Value *value);
     const std::vector<const GraphNode*>& getAllNodes() const;
     unsigned int getNextID();
 
@@ -21,6 +21,7 @@ private:
     friend GraphParserPass;
 
     GraphNode* handleInstruction(const llvm::Instruction&);
+    GraphNode* handleValue(const llvm::Value&);
         
     template <typename T, typename U>
     std::enable_if_t<std::is_base_of_v<GraphNode, T>, T*>

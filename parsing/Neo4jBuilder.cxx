@@ -57,7 +57,7 @@ void Neo4jBuilder::persist(const NodeManager &nodeMgr) {
 
             for (auto &[propId, v] : nodes[i]->getProperties()) 
                 data << node_property_string(propId) << ": '" << v << "', ";
-            data << "name: 'todo'}";
+            data << "name: '" << nodes[i]->getName() << "'}";
         }
         data << "]";
 

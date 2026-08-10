@@ -17,6 +17,7 @@ set(SOURCES
 	graph/nodes/FunctionNode.cxx
 	graph/nodes/BasicBlockNode.cxx
 	graph/nodes/AllocaNode.cxx
+	graph/nodes/StoreNode.cxx
 	parsing/GraphParserPass.cxx
 	parsing/Neo4jBuilder.cxx
 )

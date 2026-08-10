@@ -26,7 +26,7 @@ public:
         std::vector<std::string> labels
     );
 
-    inline const std::string& getName() const;
+    const std::string& getName() const;
     const unsigned int getID() const;
 
     const NodeLabelType& getLabels() const;
@@ -37,8 +37,8 @@ protected:
     void addProperty(NodeProperty, std::string);
     void addProperties(NodePropertyMapType&&);
 
-    void addEdge(const GraphNode*, EdgeType, EdgePropertyMapType&&);
-    void addEdge(const GraphNode*, EdgeType);
+    void addEdge(const GraphNode&, EdgeType, EdgePropertyMapType&&);
+    void addEdge(const GraphNode&, EdgeType);
 
 private:
     const unsigned int _id;

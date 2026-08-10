@@ -8,5 +8,4 @@ FunctionNode::FunctionNode(const llvm::Function *f, NodeManager* nodeMgr)
     addProperties({
         {NodeProperty::TYPE, "type test"},
     });
-    addEdge(this, EdgeType::TEST);
 }
