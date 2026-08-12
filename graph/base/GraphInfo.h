@@ -24,10 +24,14 @@ enum NodeType {
     CONSTANT_INT,
     RETURN,
     BRANCH,
-    RESUME,
     SWITCH,
     CALL,
     PHI,
+    CAST,
+    CMP,
+    EXTRACT_VALUE,
+    INSERT_VALUE,
+    SELECT,
 };
 
 enum EdgeType {
@@ -35,6 +39,12 @@ enum EdgeType {
     LHS,
     RHS,
     LOAD_FROM,
+    POINTER,
+    RETURN_VALUE,
+
+    // cmpxchg:
+    COMPARE,
+    NEW,
 };
 
 enum NodeProperty {
@@ -45,6 +55,13 @@ enum NodeProperty {
 
     // Allocas:
     ALLOCATED_TYPE,
+
+    // AtomicRMW:
+    BIN_OPERATION,
+
+    // cmpxchg:
+    SUCCESS_ATOMIC_ORDERING,
+    FAILURE_ATOMIC_ORDERING,
 };
 
 enum EdgeProperty {};
@@ -54,6 +71,9 @@ constexpr std::string_view edge_type_string(EdgeType type) {
         case EdgeType::LHS: return "LHS";
         case EdgeType::RHS: return "RHS";
         case EdgeType::LOAD_FROM: return "LOAD_FROM";
+        case EdgeType::POINTER: return "POINTER";
+        case EdgeType::COMPARE: return "COMPARE";
+        case EdgeType::NEW: return "NEW";
         default: return "Unknown";
     }
 };
@@ -64,6 +84,9 @@ constexpr std::string_view node_property_string(NodeProperty prop) {
         case NodeProperty::RETURN_TYPE: return "return_type";
         case NodeProperty::ALLOCATED_TYPE: return "allocated_type";
         case NodeProperty::ATOMIC_ORDERING: return "atomic_order";
+        case NodeProperty::BIN_OPERATION: return "operation";
+        case NodeProperty::SUCCESS_ATOMIC_ORDERING: return "atomic_order_success";
+        case NodeProperty::FAILURE_ATOMIC_ORDERING: return "atomic_order_failure";
         default: return "Unknown";
     }
 };

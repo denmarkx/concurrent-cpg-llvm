@@ -1,11 +1,28 @@
 #include "NodeManager.h"
 
 #include "graph/nodes/AllocaNode.h"
+#include "graph/nodes/AtomicCMPxCHGNode.h"
+#include "graph/nodes/AtomicRMWNode.h"
+#include "graph/nodes/BranchNode.h"
+#include "graph/nodes/CallBrNode.h"
+#include "graph/nodes/CallNode.h"
+#include "graph/nodes/CastNode.h"
+#include "graph/nodes/CompareNode.h"
 #include "graph/nodes/ConstantIntNode.h"
+#include "graph/nodes/ExtractValueNode.h"
+#include "graph/nodes/GetElementPtrNode.h"
+#include "graph/nodes/InsertValueNode.h"
+#include "graph/nodes/InvokeNode.h"
 #include "graph/nodes/LoadNode.h"
+#include "graph/nodes/PhiNode.h"
+#include "graph/nodes/ReturnNode.h"
+#include "graph/nodes/SelectNode.h"
 #include "graph/nodes/StoreNode.h"
+#include "graph/nodes/FenceNode.h"
+#include "graph/nodes/SwitchNode.h"
 
 #include "llvm/ADT/TypeSwitch.h"
+#include "llvm/IR/Instructions.h"
 
 void NodeManager::registerNode(const llvm::Value *v, GraphNode *node) {
     _nodes.push_back(node);
@@ -54,6 +71,43 @@ GraphNode* NodeManager::handleInstruction(const llvm::Instruction &instr) {
         case llvm::Instruction::Alloca: { return createNode<AllocaNode, llvm::AllocaInst>(instr); }
         case llvm::Instruction::Store: { return createNode<StoreNode, llvm::StoreInst>(instr); }
         case llvm::Instruction::Load: { return createNode<LoadNode, llvm::LoadInst>(instr); }
+        case llvm::Instruction::AtomicRMW: { return createNode<AtomicRMWNode, llvm::AtomicRMWInst>(instr); }
+        case llvm::Instruction::AtomicCmpXchg: { return createNode<AtomicCMPxCHGNode, llvm::AtomicCmpXchgInst>(instr); }
+        case llvm::Instruction::GetElementPtr: { return createNode<GetElementPtrNode, llvm::GetElementPtrInst>(instr); }
+        case llvm::Instruction::Ret: { return createNode<ReturnNode, llvm::ReturnInst>(instr); }
+        case llvm::Instruction::Fence: { return createNode<FenceNode, llvm::FenceInst>(instr); }
+        case llvm::Instruction::Br: { return createNode<BranchNode, llvm::BranchInst>(instr); }
+        case llvm::Instruction::Call: { return createNode<CallNode, llvm::CallInst>(instr); }
+        case llvm::Instruction::Invoke: { return createNode<InvokeNode, llvm::InvokeInst>(instr); }
+        case llvm::Instruction::PHI: { return createNode<PhiNode, llvm::PHINode>(instr); }
+        case llvm::Instruction::Switch: { return createNode<SwitchNode, llvm::SwitchInst>(instr); }
+        case llvm::Instruction::CallBr: { return createNode<CallBrNode, llvm::CallBrInst>(instr); }
+        case llvm::Instruction::ExtractValue: { return createNode<ExtractValueNode, llvm::ExtractValueInst>(instr); }
+        case llvm::Instruction::InsertValue: { return createNode<InsertValueNode, llvm::InsertValueInst>(instr); }
+        case llvm::Instruction::Select: { return createNode<SelectNode, llvm::SelectInst>(instr); }
+
+        // Cast Instructions
+        case llvm::Instruction::Trunc:
+        case llvm::Instruction::ZExt:
+        case llvm::Instruction::SExt:
+        case llvm::Instruction::FPToUI:
+        case llvm::Instruction::FPToSI:
+        case llvm::Instruction::UIToFP:
+        case llvm::Instruction::SIToFP:
+        case llvm::Instruction::FPTrunc:
+        case llvm::Instruction::FPExt:
+        case llvm::Instruction::PtrToInt:
+        case llvm::Instruction::IntToPtr:
+        case llvm::Instruction::BitCast:
+        case llvm::Instruction::AddrSpaceCast: {
+            return createNode<CastNode, llvm::CastInst>(instr);
+        }
+
+        // Comparison Instructions
+        case llvm::Instruction::FCmp:
+        case llvm::Instruction::ICmp: {
+            return createNode<CompareNode, llvm::CmpInst>(instr);
+        }
 
         default:
             llvm::outs() << "Unhandled instruction type: " << instr.getOpcodeName() << "\n";

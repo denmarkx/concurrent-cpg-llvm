@@ -12,16 +12,10 @@ set(LLVM_LINK_COMPONENTS Core Support Analysis IRReader)
 llvm_map_components_to_libnames(LLVM_LIBS ${LLVM_LINK_COMPONENTS})
 
 set(SOURCES
-	graph/base/GraphNode.cxx
-	graph/base/NodeManager.cxx
-	graph/nodes/FunctionNode.cxx
-	graph/nodes/BasicBlockNode.cxx
-	graph/nodes/AllocaNode.cxx
-	graph/nodes/StoreNode.cxx
-	graph/nodes/LoadNode.cxx
-	graph/nodes/ConstantIntNode.cxx
-	parsing/GraphParserPass.cxx
-	parsing/Neo4jBuilder.cxx
+    graph/base/GraphNode.cxx
+    graph/base/NodeManager.cxx
+    parsing/GraphParserPass.cxx
+    parsing/Neo4jBuilder.cxx
 )
 
 add_executable(CCPG main.cxx ${SOURCES})

@@ -6,5 +6,6 @@
 
 class BasicBlockNode : public GraphNode {
 public:
-    BasicBlockNode(const llvm::BasicBlock*, NodeManager*);
+    BasicBlockNode(const llvm::BasicBlock *bb, NodeManager *nodeMgr) :
+        GraphNode(bb, nodeMgr, NodeType::BASIC_BLOCK, bb->getName().str(), {"BasicBlock"}) {}
 };
