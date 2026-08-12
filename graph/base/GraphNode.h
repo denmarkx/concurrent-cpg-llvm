@@ -25,6 +25,7 @@ public:
         std::string name,
         std::vector<std::string_view> labels
     );
+    virtual ~GraphNode() = default;
 
     const std::string& getName() const;
     const unsigned int getID() const;
@@ -33,19 +34,21 @@ public:
     const NodePropertyMapType& getProperties() const;
     const NodeEdgeType& getEdges() const;
 
-protected:
     void addProperty(NodeProperty, StringType);
     void addProperties(NodePropertyMapType&&);
 
+protected:
     void addEdge(const GraphNode&, EdgeType, EdgePropertyMapType&&);
     void addEdge(const GraphNode&, EdgeType);
     void addEdge(const llvm::Value*, EdgeType, EdgePropertyMapType&&);
     void addEdge(const llvm::Value*, EdgeType);
 
+protected:
+    NodeManager* _nodeMgr;
+
 private:
     const unsigned int _id;
     const llvm::Value *_value;
-    NodeManager* _nodeMgr;
     const NodeType _nodeType = NodeType::UNDEFINED_NODE;
 
     std::string _name;

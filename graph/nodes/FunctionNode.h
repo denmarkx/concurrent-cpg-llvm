@@ -1,11 +1,58 @@
 #pragma once
 
 #include "graph/base/GraphNode.h"
+#include "graph/nodes/BasicBlockNode.h"
+#include "graph/nodes/ParameterNode.h"
+#include "graph/nodes/ReturnNode.h"
 
+#include <llvm/IR/Attributes.h>
 #include <llvm/IR/Instructions.h>
+#include <vector>
 
 class FunctionNode : public GraphNode {
 public:
     FunctionNode(const llvm::Function *f, NodeManager *nodeMgr) :
-        GraphNode(f, nodeMgr, NodeType::FUNCTION, f->getName().str(), {"Function"}) {}
+        GraphNode(f, nodeMgr, NodeType::FUNCTION, f->getName().str(), {"Function"}) {
+
+        const llvm::AttributeSet attrSet = f->getAttributes().getFnAttrs();
+        for (const llvm::Attribute &attr : attrSet) {
+            // TODO: addProperty wants the enum type..
+        }
+
+        // Parameters:
+        _parameters.reserve(f->arg_size());
+        for (size_t i=0; i < f->arg_size(); i++) {
+            ParameterNode *parameter = &nodeMgr->getOrCreateNode<ParameterNode>(f->args().begin() + i);
+            parameter->setIndex(i);
+            _parameters.push_back(parameter);
+        }
+    }
+
+    /*
+     * Returns the parameter associated with this function at the given index.
+     * Will assert if i is out of range.
+    */
+    const ParameterNode& getParameter(unsigned int i) const {
+        assert(i >= _parameters.size() && "FunctionNode::getParameter: index out of range.");
+        return *_parameters[i];
+    }
+
+    /*
+     * Returns the applicable return node for this function.
+    */
+    const ReturnNode& getReturn() const {
+        return *_return;
+    }
+
+    /*
+     * Returns all the blocks associated with this function:
+    */
+    const std::vector<const BasicBlockNode*>& getBlocks() const {
+        return _blocks;
+    }
+
+private:
+    std::vector<const ParameterNode*> _parameters;
+    std::vector<const BasicBlockNode*> _blocks; // TODO
+    const ReturnNode* _return = nullptr; // TODO
 };

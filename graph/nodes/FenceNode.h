@@ -7,8 +7,8 @@
 class FenceNode : public GraphNode {
 public:
     FenceNode(const llvm::FenceInst *inst, NodeManager *nodeMgr) :
-    GraphNode(inst, nodeMgr, NodeType::FENCE, "fence", {"Fence"})
-    {
+        GraphNode(inst, nodeMgr, NodeType::FENCE, "fence", {"Fence"}) {
+    
         addProperty(NodeProperty::ATOMIC_ORDERING, getLLVMString(inst->getOrdering()));
     }
 };

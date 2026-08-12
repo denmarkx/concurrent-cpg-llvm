@@ -14,6 +14,8 @@
 #include "graph/nodes/InsertValueNode.h"
 #include "graph/nodes/InvokeNode.h"
 #include "graph/nodes/LoadNode.h"
+#include "graph/nodes/ParameterNode.h"
+#include "graph/nodes/FunctionNode.h"
 #include "graph/nodes/PhiNode.h"
 #include "graph/nodes/ReturnNode.h"
 #include "graph/nodes/SelectNode.h"
@@ -22,6 +24,7 @@
 #include "graph/nodes/SwitchNode.h"
 
 #include "llvm/ADT/TypeSwitch.h"
+#include "llvm/IR/Argument.h"
 #include "llvm/IR/Instructions.h"
 
 void NodeManager::registerNode(const llvm::Value *v, GraphNode *node) {
@@ -58,6 +61,11 @@ GraphNode* NodeManager::handleValue(const llvm::Value &value) {
     llvm::TypeSwitch<const llvm::Value *>(&value)
         .Case<llvm::ConstantInt>([&](const llvm::ConstantInt *v) {
             node = createNode<ConstantIntNode, llvm::ConstantInt>(*v);
+        })
+        .Case<llvm::Argument>([&](const llvm::Argument *v) {
+            // Non-formal arguments should not come through here.
+            // TODO: how to check this?
+            node = createNode<ParameterNode, llvm::Argument>(*v);
         })
         .Default([](const llvm::Value* v) { 
             llvm::outs() << "Unhandled value type: " << *v << "\n";

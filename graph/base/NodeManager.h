@@ -11,8 +11,19 @@ struct GraphNode;
 class NodeManager {
 public:
     GraphNode& getOrCreateNode(const llvm::Value *value);
+
     const std::vector<const GraphNode*>& getAllNodes() const;
     unsigned int getNextID();
+
+public:
+    template <typename T>
+    T& getOrCreateNode(const llvm::Value *value) {
+        GraphNode &nodeRef = getOrCreateNode(value);
+
+        T* node = dynamic_cast<T*>(&nodeRef);
+        assert(node != nullptr && "getOrCreateNode<T>: Failed to cast node to T.");
+        return *node;
+    }
 
 private:
     void registerNode(const llvm::Value*, GraphNode*);

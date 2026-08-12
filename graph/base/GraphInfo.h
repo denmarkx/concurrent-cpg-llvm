@@ -32,6 +32,7 @@ enum NodeType {
     EXTRACT_VALUE,
     INSERT_VALUE,
     SELECT,
+    PARAMETER
 };
 
 enum EdgeType {
@@ -45,6 +46,10 @@ enum EdgeType {
     // cmpxchg:
     COMPARE,
     NEW,
+
+    // Call/Invoke:
+    CALLS,
+    ARGUMENT,
 };
 
 enum NodeProperty {
@@ -62,6 +67,9 @@ enum NodeProperty {
     // cmpxchg:
     SUCCESS_ATOMIC_ORDERING,
     FAILURE_ATOMIC_ORDERING,
+
+    // Arguments:
+    ARGUMENT_IDX,
 };
 
 enum EdgeProperty {};
@@ -74,6 +82,8 @@ constexpr std::string_view edge_type_string(EdgeType type) {
         case EdgeType::POINTER: return "POINTER";
         case EdgeType::COMPARE: return "COMPARE";
         case EdgeType::NEW: return "NEW";
+        case EdgeType::CALLS: return "CALLS";
+        case EdgeType::ARGUMENT: return "ARG";
         default: return "Unknown";
     }
 };
@@ -87,6 +97,7 @@ constexpr std::string_view node_property_string(NodeProperty prop) {
         case NodeProperty::BIN_OPERATION: return "operation";
         case NodeProperty::SUCCESS_ATOMIC_ORDERING: return "atomic_order_success";
         case NodeProperty::FAILURE_ATOMIC_ORDERING: return "atomic_order_failure";
+        case NodeProperty::ARGUMENT_IDX: return "argument_index";
         default: return "Unknown";
     }
 };

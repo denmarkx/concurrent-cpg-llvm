@@ -8,4 +8,14 @@ class BasicBlockNode : public GraphNode {
 public:
     BasicBlockNode(const llvm::BasicBlock *bb, NodeManager *nodeMgr) :
         GraphNode(bb, nodeMgr, NodeType::BASIC_BLOCK, bb->getName().str(), {"BasicBlock"}) {}
+
+    /*
+     * Returns vector of all instructions in this block in the order they were evaluated.
+    */
+    const std::vector<const GraphNode*>& getInstructions() const {
+        return _instructions;
+    }
+
+private:
+    std::vector<const GraphNode*> _instructions; // TODO:
 };

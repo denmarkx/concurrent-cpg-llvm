@@ -9,6 +9,7 @@ public:
     ReturnNode(const llvm::ReturnInst *inst, NodeManager *nodeMgr) :
         GraphNode(inst, nodeMgr, NodeType::RETURN, "return", {"Return"}) {
 
-        addEdge(inst->getReturnValue(), EdgeType::RETURN_VALUE);
+        if (inst->getReturnValue()) // non-void
+            addEdge(inst->getReturnValue(), EdgeType::RETURN_VALUE);
     }
 };
