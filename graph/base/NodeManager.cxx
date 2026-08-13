@@ -3,6 +3,7 @@
 #include "graph/nodes/AllocaNode.h"
 #include "graph/nodes/AtomicCMPxCHGNode.h"
 #include "graph/nodes/AtomicRMWNode.h"
+#include "graph/nodes/BinaryOperatorNode.h"
 #include "graph/nodes/BranchNode.h"
 #include "graph/nodes/CallBrNode.h"
 #include "graph/nodes/CallNode.h"
@@ -14,6 +15,7 @@
 #include "graph/nodes/InsertValueNode.h"
 #include "graph/nodes/InvokeNode.h"
 #include "graph/nodes/LoadNode.h"
+#include "graph/nodes/NullNode.h"
 #include "graph/nodes/ParameterNode.h"
 #include "graph/nodes/FunctionNode.h"
 #include "graph/nodes/PhiNode.h"
@@ -25,6 +27,7 @@
 
 #include "llvm/ADT/TypeSwitch.h"
 #include "llvm/IR/Argument.h"
+#include "llvm/IR/InstrTypes.h"
 #include "llvm/IR/Instructions.h"
 
 void NodeManager::registerNode(const llvm::Value *v, GraphNode *node) {
@@ -67,7 +70,13 @@ GraphNode* NodeManager::handleValue(const llvm::Value &value) {
             // TODO: how to check this?
             node = createNode<ParameterNode, llvm::Argument>(*v);
         })
-        .Default([](const llvm::Value* v) { 
+        .Case<llvm::Function>([&](const llvm::Function *v) {
+            node = createNode<FunctionNode, llvm::Function>(*v);
+        })
+        .Case<llvm::ConstantPointerNull>([&](const llvm::ConstantPointerNull *v) {
+            node = createNode<NullNode, llvm::ConstantPointerNull>(*v);
+        })
+        .Default([](const llvm::Value* v) {
             llvm::outs() << "Unhandled value type: " << *v << "\n";
         });
 
@@ -115,6 +124,28 @@ GraphNode* NodeManager::handleInstruction(const llvm::Instruction &instr) {
         case llvm::Instruction::FCmp:
         case llvm::Instruction::ICmp: {
             return createNode<CompareNode, llvm::CmpInst>(instr);
+        }
+
+        // Binary Instructions:
+        case llvm::Instruction::Shl:
+        case llvm::Instruction::LShr:
+        case llvm::Instruction::AShr:
+        case llvm::Instruction::And:
+        case llvm::Instruction::Or:
+        case llvm::Instruction::Xor:
+        case llvm::Instruction::Add:
+        case llvm::Instruction::FAdd:
+        case llvm::Instruction::Sub:
+        case llvm::Instruction::FSub:
+        case llvm::Instruction::Mul:
+        case llvm::Instruction::FMul:
+        case llvm::Instruction::UDiv:
+        case llvm::Instruction::SDiv:
+        case llvm::Instruction::FDiv:
+        case llvm::Instruction::URem:
+        case llvm::Instruction::SRem:
+        case llvm::Instruction::FRem: {
+            return createNode<BinaryOperatorNode, llvm::BinaryOperator>(instr);
         }
 
         default:

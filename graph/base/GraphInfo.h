@@ -32,7 +32,10 @@ enum NodeType {
     EXTRACT_VALUE,
     INSERT_VALUE,
     SELECT,
-    PARAMETER
+    PARAMETER,
+    GLOBAL_VARIABLE,
+    NULL_VALUE,
+    BINARY_OP,
 };
 
 enum EdgeType {
@@ -41,15 +44,18 @@ enum EdgeType {
     RHS,
     LOAD_FROM,
     POINTER,
+    SOURCE,
     RETURN_VALUE,
 
     // cmpxchg:
     COMPARE,
     NEW,
 
-    // Call/Invoke:
+    // Call/Invoke/Fn:
     CALLS,
     ARGUMENT,
+    RETURNS,
+    CONNECTION,
 };
 
 enum NodeProperty {
@@ -84,6 +90,9 @@ constexpr std::string_view edge_type_string(EdgeType type) {
         case EdgeType::NEW: return "NEW";
         case EdgeType::CALLS: return "CALLS";
         case EdgeType::ARGUMENT: return "ARG";
+        case EdgeType::RETURNS: return "RETURNS";
+        case EdgeType::CONNECTION: return "CONNECTION";
+        case EdgeType::SOURCE: return "SRC";
         default: return "Unknown";
     }
 };

@@ -55,9 +55,12 @@ void Neo4jBuilder::persist(const NodeManager &nodeMgr) {
             }
             data << "],";
 
-            for (auto &[propId, v] : nodes[i]->getProperties()) 
-                data << node_property_string(propId) << ": '" << toStringView(v) << "', ";
-            data << "name: '" << nodes[i]->getName() << "'}";
+            for (auto &[propId, v] : nodes[i]->getProperties())  {
+                data << parseKey(node_property_string(propId)) << ": '";
+                data << escapeCypherString(toStringView(v)) << "', ";
+            }
+
+            data << "name: '" << escapeCypherString(nodes[i]->getName()) << "'}";
         }
         data << "]";
 
@@ -105,7 +108,7 @@ void Neo4jBuilder::persist(const NodeManager &nodeMgr) {
 
             int j = 0;
             for (auto &[propId, v] : edge->properties) {
-                data << edge_property_string(propId) << ": '" << v << "'";
+                data << parseKey(edge_property_string(propId)) << ": '" << v << "'";
                 if (j != edge->properties.size()-1)
                     data << ", ";
             }
@@ -144,4 +147,28 @@ inline void Neo4jBuilder::clear() {
 
 inline bool Neo4jBuilder::hasConnection() const {
     return _connection != nullptr;
+}
+
+inline std::string Neo4jBuilder::escapeCypherString(const std::string_view s) {
+    std::string out;
+    out.reserve(s.size());
+
+    for (char c : s) {
+        if (c == '\'')
+            out += "\\'";
+        else if (c == '\\')
+            out += "\\\\";
+        else
+            out += c;
+    }
+
+    return out;
+}
+
+inline std::string Neo4jBuilder::parseKey(std::string_view key) {
+    std::string parsedKey = "";
+    std::copy_if(key.begin(), key.end(),
+        std::back_inserter(parsedKey),
+        [](unsigned char c){ return std::isalnum(c); });
+    return parsedKey;
 }

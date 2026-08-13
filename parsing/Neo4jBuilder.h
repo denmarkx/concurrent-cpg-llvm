@@ -17,6 +17,9 @@ private:
     inline void createIndex();
     inline void clear();
 
+    inline std::string escapeCypherString(const std::string_view s);
+    inline std::string parseKey(std::string_view key);
+
 private:
     neo4j_connection_t *_connection;
     const size_t _batchSize = 1000;

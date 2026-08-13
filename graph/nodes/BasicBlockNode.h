@@ -16,6 +16,10 @@ public:
         return _instructions;
     }
 
+    void insertInstruction(const GraphNode* node) {
+        _instructions.push_back(node);
+    }
+
 private:
-    std::vector<const GraphNode*> _instructions; // TODO:
+    std::vector<const GraphNode*> _instructions;
 };

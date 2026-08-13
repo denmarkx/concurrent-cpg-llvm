@@ -33,6 +33,7 @@ public:
     const NodeLabelType& getLabels() const;
     const NodePropertyMapType& getProperties() const;
     const NodeEdgeType& getEdges() const;
+    const NodeType getNodeType() const;
 
     void addProperty(NodeProperty, StringType);
     void addProperties(NodePropertyMapType&&);

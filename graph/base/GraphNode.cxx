@@ -46,3 +46,4 @@ const unsigned int GraphNode::getID() const { return _id; }
 const NodeLabelType& GraphNode::getLabels() const { return _labels; }
 const NodePropertyMapType& GraphNode::getProperties() const { return _properties; }
 const NodeEdgeType& GraphNode::getEdges() const { return _edges; }
+const NodeType GraphNode::getNodeType() const { return _nodeType; }

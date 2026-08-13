@@ -3,6 +3,7 @@
 #include "graph/base/GraphInfo.h"
 #include "graph/base/GraphNode.h"
 #include "graph/nodes/FunctionNode.h"
+#include "graph/nodes/ParameterNode.h"
 
 #include <llvm/IR/Instructions.h>
 #include <vector>
@@ -13,8 +14,11 @@ public:
     CallBaseNode(const llvm::CallBase *inst, NodeManager *nodeMgr, std::vector<std::string_view> labels) :
         GraphNode(inst, nodeMgr, NodeType::CALL, "", labels) {
 
+        const llvm::Function *callee = inst->getCalledFunction();
+        if (!callee) return;
+
         // CallBase -> CALLS -> Function
-        _function = &nodeMgr->getOrCreateNode<FunctionNode>(inst->getCalledFunction());
+        _function = &nodeMgr->getOrCreateNode<FunctionNode>(callee);
         addEdge(*_function, EdgeType::CALLS);
 
         // Arguments:
@@ -25,6 +29,10 @@ public:
 
             addEdge(arg, EdgeType::ARGUMENT);
             arg.addProperty(NodeProperty::ARGUMENT_IDX, std::to_string(i));
+
+            // Connection to parameter:
+            ParameterNode &parameter = nodeMgr->getOrCreateNode<ParameterNode>(callee->getArg(i));
+            parameter.setArgument(&arg);
         }
     }
 

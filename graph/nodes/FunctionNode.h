@@ -1,5 +1,6 @@
 #pragma once
 
+#include "graph/base/GraphInfo.h"
 #include "graph/base/GraphNode.h"
 #include "graph/nodes/BasicBlockNode.h"
 #include "graph/nodes/ParameterNode.h"
@@ -38,10 +39,22 @@ public:
     }
 
     /*
+     * Sets the return node and adds the corresponding edge.
+    */
+    void setReturn(const ReturnNode* returnNode) {
+        addEdge(*returnNode, EdgeType::RETURNS);
+        _return = returnNode;
+    }
+
+    /*
      * Returns the applicable return node for this function.
     */
     const ReturnNode& getReturn() const {
         return *_return;
+    }
+
+    void insertBlock(const BasicBlockNode* blockNode) {
+        _blocks.push_back(blockNode);
     }
 
     /*
@@ -53,6 +66,6 @@ public:
 
 private:
     std::vector<const ParameterNode*> _parameters;
-    std::vector<const BasicBlockNode*> _blocks; // TODO
-    const ReturnNode* _return = nullptr; // TODO
+    std::vector<const BasicBlockNode*> _blocks;
+    const ReturnNode* _return = nullptr;
 };

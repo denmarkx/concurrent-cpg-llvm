@@ -1,5 +1,6 @@
 #pragma once
 
+#include "graph/base/GraphInfo.h"
 #include "graph/base/GraphNode.h"
 
 #include <llvm/IR/Instructions.h>
@@ -13,4 +14,12 @@ public:
     void setIndex(unsigned int index) {
         addProperty(NodeProperty::ARGUMENT_IDX, std::to_string(index));
     }
+
+    void setArgument(const GraphNode *node) {
+        addEdge(*node, EdgeType::CONNECTION);
+        _argument = node;
+    }
+
+private:
+    const GraphNode *_argument = nullptr;
 };
