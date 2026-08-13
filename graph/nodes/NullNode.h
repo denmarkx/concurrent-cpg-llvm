@@ -7,5 +7,5 @@
 class NullNode : public GraphNode {
 public:
     NullNode(const llvm::Value *inst, NodeManager *nodeMgr): 
-        GraphNode(inst, nodeMgr, NodeType::NULL_VALUE, inst->getName().str(), {"Null"}) {}
+        GraphNode(inst, nodeMgr, NodeType::NULL_VALUE, "null", {"Null"}) {}
 };

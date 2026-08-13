@@ -5,6 +5,7 @@
 #include "llvm/IR/Value.h"
 #include "llvm/IR/Type.h"
 
+#include <algorithm>
 #include <string_view>
 #include <variant>
 
@@ -149,4 +150,19 @@ inline std::string_view toStringView(const StringType &string) {
     return std::visit([](const auto &str) -> std::string_view {
         return str;
     }, string);
+}
+
+/*
+ * Nodes defined here will always be created when using NodeManager::getOrCreateNode.
+*/
+inline bool alwaysCreateNodeType(NodeType nodeType) {
+    static constexpr NodeType AlwaysGenerate[2] = { 
+        NodeType::CONSTANT_INT,
+        NodeType::NULL_VALUE
+    };
+
+    static_assert(std::ranges::is_sorted(AlwaysGenerate),
+        "AlwaysGenerate array must be sorted per NodeType enum.");
+
+    return std::binary_search(std::begin(AlwaysGenerate), std::end(AlwaysGenerate), nodeType);
 }

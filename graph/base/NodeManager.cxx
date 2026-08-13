@@ -36,8 +36,10 @@ void NodeManager::registerNode(const llvm::Value *v, GraphNode *node) {
 }
 
 GraphNode& NodeManager::getOrCreateNode(const llvm::Value *value) {
-    if (_value2NodeMap.contains(value))
-        return *_value2NodeMap[value];
+    if (_value2NodeMap.contains(value)) {
+        GraphNode *node = _value2NodeMap[value];
+        if (!alwaysCreateNodeType(node->getNodeType())) return *node;
+    }
 
     if (const auto *instr = llvm::dyn_cast<llvm::Instruction>(value)) {
         auto node = handleInstruction(*instr);
