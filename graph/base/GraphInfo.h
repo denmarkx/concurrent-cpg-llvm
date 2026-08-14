@@ -60,6 +60,17 @@ enum EdgeType {
 
     // Conditional branch:
     CONDITION,
+
+    // Phi:
+    PHI_CANDIDATE,
+
+    // insertvalue:
+    AGGREGATE,
+    VALUE,
+
+    // select
+    TRUE_PATH,
+    FALSE_PATH
 };
 
 enum NodeProperty {
@@ -86,9 +97,16 @@ enum NodeProperty {
 
     // icmp/fcmp:
     PREDICATE,
+
+    // GEP:
+    SOURCE_TYPE,
+    RESULT_TYPE,
+    FIELDS
 };
 
-enum EdgeProperty {};
+enum EdgeProperty {
+    PHI_BLOCK,
+};
 
 constexpr std::string_view edge_type_string(EdgeType type) {
     switch(type) {
@@ -104,6 +122,11 @@ constexpr std::string_view edge_type_string(EdgeType type) {
         case EdgeType::CONNECTION: return "CONNECTION";
         case EdgeType::SOURCE: return "SRC";
         case EdgeType::CONDITION: return "CONDITION";
+        case EdgeType::PHI_CANDIDATE: return "CANDIDATE";
+        case EdgeType::AGGREGATE: return "AGGREGATE";
+        case EdgeType::VALUE: return "VALUE";
+        case EdgeType::TRUE_PATH: return "TRUE_PATH";
+        case EdgeType::FALSE_PATH: return "FALSE_PATH";
         default: return "Unknown";
     }
 };
@@ -113,6 +136,8 @@ constexpr std::string_view node_property_string(NodeProperty prop) {
         case NodeProperty::TYPE: return "type";
         case NodeProperty::RETURN_TYPE: return "return_type";
         case NodeProperty::ALLOCATED_TYPE: return "allocated_type";
+        case NodeProperty::RESULT_TYPE: return "result_type";
+        case NodeProperty::SOURCE_TYPE: return "source_type";
         case NodeProperty::ATOMIC_ORDERING: return "atomic_order";
         case NodeProperty::BIN_OPERATION: return "operation";
         case NodeProperty::SUCCESS_ATOMIC_ORDERING: return "atomic_order_success";
@@ -120,12 +145,14 @@ constexpr std::string_view node_property_string(NodeProperty prop) {
         case NodeProperty::ARGUMENT_IDX: return "argument_index";
         case NodeProperty::NEW_TYPE: return "new_type";
         case NodeProperty::PREDICATE: return "predicate";
+        case NodeProperty::FIELDS: return "indices";
         default: return "Unknown";
     }
 };
 
 constexpr std::string_view edge_property_string(EdgeProperty prop) {
     switch(prop) {
+        case EdgeProperty::PHI_BLOCK: return "phi_block";
         default: return "Unknown";
     }
 };
