@@ -16,8 +16,32 @@ public:
         GraphNode(f, nodeMgr, NodeType::FUNCTION, f->getName().str(), {"Function"}) {
 
         const llvm::AttributeSet attrSet = f->getAttributes().getFnAttrs();
+
         for (const llvm::Attribute &attr : attrSet) {
-            // TODO: addProperty wants the enum type..
+            switch (attr.getKindAsEnum()) {
+                case llvm::Attribute::AttrKind::AllocKind: {
+                    llvm::AllocFnKind kind = attr.getAllocKind();
+
+                    if ((unsigned int)(llvm::AllocFnKind::Alloc & kind) > 0) {
+                        addProperty(NodeProperty::ALLOC_KIND, std::string_view("alloc"));
+                    }
+                    else if ((unsigned int)(llvm::AllocFnKind::Free & kind) > 0) {
+                        addProperty(NodeProperty::ALLOC_KIND, std::string_view("free"));
+                    }
+                    else if ((unsigned int)(llvm::AllocFnKind::Realloc & kind) > 0) {
+                        addProperty(NodeProperty::ALLOC_KIND, std::string_view("realloc"));
+                    }
+                }
+
+                case llvm::Attribute::AttrKind::Hot:
+                case llvm::Attribute::AttrKind::Cold: {
+                    std::string_view pathType = std::string_view(
+                        attr.getKindAsEnum() == llvm::Attribute::AttrKind::Hot ? "hot" : "cold"
+                    );
+                    addProperty(NodeProperty::PATH_TYPE, pathType);
+                }
+                default: break;
+            }
         }
 
         // Parameters:

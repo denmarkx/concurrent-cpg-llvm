@@ -112,7 +112,17 @@ enum NodeProperty {
     // GEP:
     SOURCE_TYPE,
     RESULT_TYPE,
-    FIELDS
+    FIELDS,
+
+    // Function Attributes
+    ALLOC_KIND,
+    PATH_TYPE,
+
+    // Arg Attributes
+    NON_NULL,
+    READ_ONLY,
+    WRITE_ONLY,
+    STRUCT_RET,
 };
 
 enum EdgeProperty {
@@ -162,6 +172,12 @@ constexpr std::string_view node_property_string(NodeProperty prop) {
         case NodeProperty::NEW_TYPE: return "new_type";
         case NodeProperty::PREDICATE: return "predicate";
         case NodeProperty::FIELDS: return "indices";
+        case NodeProperty::ALLOC_KIND: return "alloc_kind";
+        case NodeProperty::PATH_TYPE: return "path_type";
+        case NodeProperty::NON_NULL: return "non_null";
+        case NodeProperty::READ_ONLY: return "read_only";
+        case NodeProperty::WRITE_ONLY: return "write_only";
+        case NodeProperty::STRUCT_RET: return "sret";
         default: return "Unknown";
     }
 };

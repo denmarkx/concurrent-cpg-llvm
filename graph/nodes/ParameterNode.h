@@ -2,6 +2,7 @@
 
 #include "graph/base/GraphInfo.h"
 #include "graph/base/GraphNode.h"
+#include "llvm/IR/Attributes.h"
 
 #include <llvm/IR/Instructions.h>
 
@@ -9,6 +10,11 @@ class ParameterNode : public GraphNode {
 public:
     ParameterNode(const llvm::Argument *v, NodeManager *nodeMgr): 
         GraphNode(v, nodeMgr, NodeType::PARAMETER, v->getName().str(), {"Parameter"}) {
+
+        addIfAttributeExists(v, NodeProperty::NON_NULL, llvm::Attribute::NonNull);
+        addIfAttributeExists(v, NodeProperty::READ_ONLY, llvm::Attribute::ReadOnly);
+        addIfAttributeExists(v, NodeProperty::WRITE_ONLY, llvm::Attribute::WriteOnly);
+        addIfAttributeExists(v, NodeProperty::STRUCT_RET, llvm::Attribute::StructRet);
     }
 
     void setIndex(unsigned int index) {
@@ -18,6 +24,14 @@ public:
     void setArgument(const GraphNode *node) {
         addEdge(*node, EdgeType::CONNECTION);
         _argument = node;
+    }
+
+private:
+    void addIfAttributeExists(const llvm::Argument *v, NodeProperty property,
+        llvm::Attribute::AttrKind kind) {
+        
+        if (v->hasAttribute(kind))
+            addProperty(property, std::string_view("true"));
     }
 
 private:
