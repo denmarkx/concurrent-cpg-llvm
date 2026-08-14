@@ -4,22 +4,21 @@
 #include "graph/base/GraphNode.h"
 #include "graph/nodes/FunctionNode.h"
 #include "graph/nodes/ParameterNode.h"
+#include "llvm/IR/GlobalAlias.h"
 
 #include <llvm/IR/Instructions.h>
 #include <vector>
 
-// TODO: function pointers and global aliases.
 class CallBaseNode : public GraphNode {
 public:
     CallBaseNode(const llvm::CallBase *inst, NodeManager *nodeMgr, std::vector<std::string_view> labels) :
         GraphNode(inst, nodeMgr, NodeType::CALL, "", labels) {
 
-        const llvm::Function *callee = inst->getCalledFunction();
-        if (!callee) return;
+        const llvm::Value *calleeValue = inst->getCalledOperand()->stripPointerCastsAndAliases();
+        const llvm::Function *callee = dyn_cast<llvm::Function>(calleeValue);
 
         // CallBase -> CALLS -> Function
-        _function = &nodeMgr->getOrCreateNode<FunctionNode>(callee);
-        addEdge(*_function, EdgeType::CALLS);
+        addEdge(nodeMgr->getOrCreateNode(callee ? callee : calleeValue), EdgeType::CALLS);
 
         // Arguments:
         _arguments.reserve(inst->arg_size());
@@ -30,15 +29,16 @@ public:
             addEdge(arg, EdgeType::ARGUMENT);
             arg.addProperty(NodeProperty::ARGUMENT_IDX, std::to_string(i));
 
-            // Connection to parameter:
-            ParameterNode &parameter = nodeMgr->getOrCreateNode<ParameterNode>(callee->getArg(i));
-            parameter.setArgument(&arg);
+            // Connection to parameter..if we can:
+            if (callee) {
+                ParameterNode &parameter = nodeMgr->getOrCreateNode<ParameterNode>(callee->getArg(i));
+                parameter.setArgument(&arg);
+            }
         }
     }
 
     virtual ~CallBaseNode() = default;
 
 protected:
-    const FunctionNode *_function = nullptr;
     std::vector<GraphNode*> _arguments;
 };
