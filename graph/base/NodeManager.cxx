@@ -3,6 +3,7 @@
 #include "graph/nodes/AllocaNode.h"
 #include "graph/nodes/AtomicCMPxCHGNode.h"
 #include "graph/nodes/AtomicRMWNode.h"
+#include "graph/nodes/BasicBlockNode.h"
 #include "graph/nodes/BinaryOperatorNode.h"
 #include "graph/nodes/BranchNode.h"
 #include "graph/nodes/CallBrNode.h"
@@ -27,6 +28,7 @@
 
 #include "llvm/ADT/TypeSwitch.h"
 #include "llvm/IR/Argument.h"
+#include "llvm/IR/BasicBlock.h"
 #include "llvm/IR/InstrTypes.h"
 #include "llvm/IR/Instructions.h"
 
@@ -74,6 +76,9 @@ GraphNode* NodeManager::handleValue(const llvm::Value &value) {
         })
         .Case<llvm::Function>([&](const llvm::Function *v) {
             node = createNode<FunctionNode, llvm::Function>(*v);
+        })
+        .Case<llvm::BasicBlock>([&](const llvm::BasicBlock *v) {
+            node = createNode<BasicBlockNode, llvm::BasicBlock>(*v);
         })
         .Case<llvm::ConstantPointerNull>([&](const llvm::ConstantPointerNull *v) {
             node = createNode<NullNode, llvm::ConstantPointerNull>(*v);

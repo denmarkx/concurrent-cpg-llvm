@@ -1,5 +1,6 @@
 #pragma once
 
+#include "graph/base/GraphInfo.h"
 #include "graph/base/GraphNode.h"
 
 #include <llvm/IR/Instructions.h>
@@ -41,8 +42,8 @@ public:
         GraphNode(inst, nodeMgr, NodeType::CAST, inst->getName().str(), {CastLabelMap[inst->getOpcode()]}) {
 
         addEdge(inst->getOperand(0), EdgeType::SOURCE);
+
+        addProperty(NodeProperty::TYPE, getLLVMString(inst->getDestTy()));
+        addProperty(NodeProperty::NEW_TYPE, getLLVMString(inst->getSrcTy()));
     }
-
-private:
-
 };

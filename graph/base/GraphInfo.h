@@ -57,6 +57,9 @@ enum EdgeType {
     ARGUMENT,
     RETURNS,
     CONNECTION,
+
+    // Conditional branch:
+    CONDITION,
 };
 
 enum NodeProperty {
@@ -68,7 +71,7 @@ enum NodeProperty {
     // Allocas:
     ALLOCATED_TYPE,
 
-    // AtomicRMW:
+    // AtomicRMW/Binary Operators:
     BIN_OPERATION,
 
     // cmpxchg:
@@ -77,6 +80,12 @@ enum NodeProperty {
 
     // Arguments:
     ARGUMENT_IDX,
+
+    // Cast:
+    NEW_TYPE,
+
+    // icmp/fcmp:
+    PREDICATE,
 };
 
 enum EdgeProperty {};
@@ -94,6 +103,7 @@ constexpr std::string_view edge_type_string(EdgeType type) {
         case EdgeType::RETURNS: return "RETURNS";
         case EdgeType::CONNECTION: return "CONNECTION";
         case EdgeType::SOURCE: return "SRC";
+        case EdgeType::CONDITION: return "CONDITION";
         default: return "Unknown";
     }
 };
@@ -108,6 +118,8 @@ constexpr std::string_view node_property_string(NodeProperty prop) {
         case NodeProperty::SUCCESS_ATOMIC_ORDERING: return "atomic_order_success";
         case NodeProperty::FAILURE_ATOMIC_ORDERING: return "atomic_order_failure";
         case NodeProperty::ARGUMENT_IDX: return "argument_index";
+        case NodeProperty::NEW_TYPE: return "new_type";
+        case NodeProperty::PREDICATE: return "predicate";
         default: return "Unknown";
     }
 };
