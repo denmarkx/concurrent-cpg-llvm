@@ -38,6 +38,8 @@ public:
     void addProperty(NodeProperty, StringType);
     void addProperties(NodePropertyMapType&&);
 
+    const std::vector<GraphNode*>& getChildren() const;
+
 protected:
     void addEdge(const GraphNode&, EdgeType, EdgePropertyMapType&&);
     void addEdge(const GraphNode&, EdgeType);
@@ -46,6 +48,9 @@ protected:
 
 protected:
     NodeManager* _nodeMgr;
+
+    // Not necessarily child instructions, but for things like SwitchNode's Case node.
+    std::vector<GraphNode*> _children;
 
 private:
     const unsigned int _id;

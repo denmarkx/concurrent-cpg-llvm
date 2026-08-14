@@ -26,6 +26,7 @@ enum NodeType {
     RETURN,
     BRANCH,
     SWITCH,
+    SWITCH_CASE,
     CALL,
     PHI,
     CAST,
@@ -70,7 +71,13 @@ enum EdgeType {
 
     // select
     TRUE_PATH,
-    FALSE_PATH
+    FALSE_PATH,
+
+    // switch
+    CASE,
+    CASE_CONDITION,
+    CASE_SUCCESSOR,
+    CASE_DEFAULT_SUCCESSOR,
 };
 
 enum NodeProperty {
@@ -127,6 +134,10 @@ constexpr std::string_view edge_type_string(EdgeType type) {
         case EdgeType::VALUE: return "VALUE";
         case EdgeType::TRUE_PATH: return "TRUE_PATH";
         case EdgeType::FALSE_PATH: return "FALSE_PATH";
+        case EdgeType::CASE: return "CASE";
+        case EdgeType::CASE_CONDITION: return "CASE_CONDITION";
+        case EdgeType::CASE_SUCCESSOR: return "CASE_SUCCESSOR";
+        case EdgeType::CASE_DEFAULT_SUCCESSOR: return "CASE_DEFAULT_SUCCESSOR";
         default: return "Unknown";
     }
 };

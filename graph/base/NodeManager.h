@@ -41,6 +41,9 @@ private:
         T *node = new T(specInstr, this);
 
         registerNode(&v, node);
+
+        for (GraphNode *child : node->getChildren())
+            registerNode(nullptr, child);
         return node;
     }
 
