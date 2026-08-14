@@ -13,6 +13,8 @@
 #include "graph/nodes/ConstantIntNode.h"
 #include "graph/nodes/ExtractValueNode.h"
 #include "graph/nodes/GetElementPtrNode.h"
+#include "graph/nodes/GlobalAliasNode.h"
+#include "graph/nodes/GlobalVariableNode.h"
 #include "graph/nodes/InsertValueNode.h"
 #include "graph/nodes/InvokeNode.h"
 #include "graph/nodes/LoadNode.h"
@@ -29,6 +31,7 @@
 #include "llvm/ADT/TypeSwitch.h"
 #include "llvm/IR/Argument.h"
 #include "llvm/IR/BasicBlock.h"
+#include "llvm/IR/GlobalVariable.h"
 #include "llvm/IR/InstrTypes.h"
 #include "llvm/IR/Instructions.h"
 
@@ -82,6 +85,12 @@ GraphNode* NodeManager::handleValue(const llvm::Value &value) {
         })
         .Case<llvm::ConstantPointerNull>([&](const llvm::ConstantPointerNull *v) {
             node = createNode<NullNode, llvm::ConstantPointerNull>(*v);
+        })
+        .Case<llvm::GlobalAlias>([&](const llvm::GlobalAlias *v) {
+            node = createNode<GlobalAliasNode, llvm::GlobalAlias>(*v);
+        })
+        .Case<llvm::GlobalVariable>([&](const llvm::GlobalVariable *v) {
+            node = createNode<GlobalVariableNode, llvm::GlobalVariable>(*v);
         })
         .Default([](const llvm::Value* v) {
             llvm::outs() << "Unhandled value type: " << *v << "\n";

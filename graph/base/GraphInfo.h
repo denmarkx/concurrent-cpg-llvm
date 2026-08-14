@@ -36,6 +36,7 @@ enum NodeType {
     SELECT,
     PARAMETER,
     GLOBAL_VARIABLE,
+    GLOBAL_ALIAS,
     NULL_VALUE,
     BINARY_OP,
 };
@@ -78,6 +79,9 @@ enum EdgeType {
     CASE_CONDITION,
     CASE_SUCCESSOR,
     CASE_DEFAULT_SUCCESSOR,
+
+    // Global alias
+    ALIAS_OF,
 };
 
 enum NodeProperty {
@@ -138,6 +142,7 @@ constexpr std::string_view edge_type_string(EdgeType type) {
         case EdgeType::CASE_CONDITION: return "CASE_CONDITION";
         case EdgeType::CASE_SUCCESSOR: return "CASE_SUCCESSOR";
         case EdgeType::CASE_DEFAULT_SUCCESSOR: return "CASE_DEFAULT_SUCCESSOR";
+        case EdgeType::ALIAS_OF: return "ALIAS_OF";
         default: return "Unknown";
     }
 };
