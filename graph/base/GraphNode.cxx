@@ -15,6 +15,16 @@ GraphNode::GraphNode(
     _labels(std::move(labels))
 {}
 
+void GraphNode::setNameAsDump() {
+    if (!_value) return;
+
+    std::string stream;
+    llvm::raw_string_ostream os(stream);
+    _value->print(os);
+
+    _name = os.str();
+}
+
 void GraphNode::addProperty(NodeProperty propId, StringType value) {
     _properties[propId] = std::move(value);
 }

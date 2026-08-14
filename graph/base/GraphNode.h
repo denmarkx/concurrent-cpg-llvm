@@ -27,7 +27,9 @@ public:
     );
     virtual ~GraphNode() = default;
 
+    void setNameAsDump();
     const std::string& getName() const;
+
     const unsigned int getID() const;
 
     const NodeLabelType& getLabels() const;

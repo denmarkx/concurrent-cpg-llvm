@@ -7,7 +7,7 @@
 class StoreNode : public GraphNode {
 public:
     StoreNode(const llvm::StoreInst *inst, NodeManager *nodeMgr) :
-        GraphNode(inst, nodeMgr, NodeType::STORE, "store", {"Store"}) {
+        GraphNode(inst, nodeMgr, NodeType::STORE, "", {"Store"}) {
 
         addEdge(inst->getValueOperand(), EdgeType::LHS);
         addEdge(inst->getPointerOperand(), EdgeType::RHS);

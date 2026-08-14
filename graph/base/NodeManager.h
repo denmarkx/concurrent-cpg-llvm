@@ -40,6 +40,9 @@ private:
         const U *specInstr = llvm::dyn_cast<U>(&v);
         T *node = new T(specInstr, this);
 
+        if (node->getName().empty())
+            node->setNameAsDump();
+
         registerNode(&v, node);
 
         for (GraphNode *child : node->getChildren())

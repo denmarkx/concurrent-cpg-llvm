@@ -12,7 +12,7 @@
 class CallBaseNode : public GraphNode {
 public:
     CallBaseNode(const llvm::CallBase *inst, NodeManager *nodeMgr, std::vector<std::string_view> labels) :
-        GraphNode(inst, nodeMgr, NodeType::CALL, "", labels) {
+        GraphNode(inst, nodeMgr, NodeType::CALL, inst->getCalledOperand()->getName().str(), labels) {
 
         const llvm::Value *calleeValue = inst->getCalledOperand()->stripPointerCastsAndAliases();
         const llvm::Function *callee = dyn_cast<llvm::Function>(calleeValue);
