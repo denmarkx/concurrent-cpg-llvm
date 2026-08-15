@@ -74,6 +74,8 @@ void GraphNode::addEdge(const llvm::Value* end, EdgeType type) {
     addEdge(endNode, type);
 }
 
+void GraphNode::setName(std::string name) { _name = name; }
+
 const std::string& GraphNode::getName() const { return _name; }
 const unsigned int GraphNode::getID() const { return _id; }
 const NodeLabelType& GraphNode::getLabels() const { return _labels; }

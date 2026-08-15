@@ -3,6 +3,7 @@
 #include "llvm/IR/BasicBlock.h"
 #include "llvm/IR/GlobalAlias.h"
 #include "llvm/IR/GlobalVariable.h"
+#include "llvm/IR/Intrinsics.h"
 
 #include "graph/base/GraphInfo.h"
 #include "graph/nodes/BasicBlockNode.h"
@@ -19,6 +20,9 @@ bool GraphParserPass::runOnModule(llvm::Module &module) {
         nodeMgr->getOrCreateNode(&alias);
 
     for (const llvm::Function& function : module) {
+        // Ignore llvm.dbg.declare intrinsic:
+        if (function.getIntrinsicID() == llvm::Intrinsic::dbg_declare) continue;
+
         FunctionNode &funcNode = nodeMgr->getOrCreateNode<FunctionNode>(&function);
         
         for (const llvm::BasicBlock& block : function) {

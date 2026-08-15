@@ -49,6 +49,7 @@ protected:
     void addEdge(const llvm::Value*, EdgeType);
 
     void handleDebugLocation(const llvm::DebugLoc&);
+    void setName(std::string name);
 
 private:
     void handleDebugMetadata();

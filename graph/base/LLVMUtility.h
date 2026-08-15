@@ -51,6 +51,11 @@ namespace LLVMDebugUtil {
         std::string typeString = "";
         typeString += DwarfTagDerivedString.at(type->getTag());
 
+        // For ptrs and refs, we don't do a space since we use symbols.
+        if (type->getTag() != llvm::dwarf::Tag::DW_TAG_pointer_type &&
+            type->getTag() != llvm::dwarf::Tag::DW_TAG_reference_type)
+            typeString += " ";
+
         llvm::DIType *baseType = type->getBaseType();
         if (baseType) {
             if (const auto *castTy = llvm::dyn_cast<llvm::DIDerivedType>(baseType)) 

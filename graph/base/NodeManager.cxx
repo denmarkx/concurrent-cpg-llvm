@@ -34,6 +34,9 @@
 #include "llvm/IR/GlobalVariable.h"
 #include "llvm/IR/InstrTypes.h"
 #include "llvm/IR/Instructions.h"
+#include "llvm/IR/Intrinsics.h"
+#include "llvm/IR/IntrinsicInst.h"
+#include "llvm/Support/Casting.h"
 
 void NodeManager::registerNode(const llvm::Value *v, GraphNode *node) {
     _nodes.push_back(node);
@@ -100,6 +103,16 @@ GraphNode* NodeManager::handleValue(const llvm::Value &value) {
 }
 
 GraphNode* NodeManager::handleInstruction(const llvm::Instruction &instr) {
+    // Intrinsics are called, so we handle as appropriate:
+    if (instr.getOpcode() == llvm::Instruction::Call || instr.getOpcode() == llvm::Instruction::Invoke) {
+        const llvm::CallBase *call = llvm::dyn_cast<llvm::CallBase>(&instr);
+
+        if (call->getIntrinsicID() == llvm::Intrinsic::dbg_declare) {
+            AllocaDbgDeclare::handleIntrinsic(llvm::dyn_cast<llvm::DbgDeclareInst>(&instr), this);
+            return nullptr;
+        }
+    }
+
     switch(instr.getOpcode()) {
         case llvm::Instruction::Alloca: { return createNode<AllocaNode, llvm::AllocaInst>(instr); }
         case llvm::Instruction::Store: { return createNode<StoreNode, llvm::StoreInst>(instr); }
