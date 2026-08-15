@@ -1,16 +1,14 @@
 #include "Neo4jBuilder.h"
+
+#include "parsing/Neo4jThreadPool.h"
 #include "graph/base/GraphEdge.h"
 #include "graph/base/GraphNode.h"
 
 #include <algorithm>
 #include <iostream>
-#include <span>
 #include <sstream>
 #include <vector>
-#include <thread>
-
-// TODO: thread pool
-static constexpr unsigned int NumThreads = 4;
+#include <span>
 
 Neo4jBuilder::Neo4jBuilder(const std::string username, const std::string password) : 
     _username(std::move(username)), _password(std::move(password))
@@ -39,7 +37,7 @@ neo4j_connection_t* Neo4jBuilder::newConnnection(neo4j_config_t *config) {
     );
 }
 
-void Neo4jBuilder::nodeWorker(NodeSpanType nodes) {
+void Neo4jBuilder::persistNodeBatch(NodeSpanType nodes) {
     neo4j_connection_t *threadConnection = newConnnection(_config);
     if (!threadConnection) {
         std::cerr << "nodeWorker: could not persist nodes; connection failed.\n";
@@ -67,7 +65,6 @@ void Neo4jBuilder::nodeWorker(NodeSpanType nodes) {
             data << escapeCypherString(toStringView(v)) << "', ";
         }
 
-
         data << "name: '" << escapeCypherString(nodes[i]->getName()) << "'}";
     }
     data << "]";
@@ -82,7 +79,7 @@ void Neo4jBuilder::nodeWorker(NodeSpanType nodes) {
     neo4j_close(threadConnection);
 }
 
-void Neo4jBuilder::edgeWorker(EdgeSpanType edges) {
+void Neo4jBuilder::persistEdgeBatch(EdgeSpanType edges) {
     neo4j_connection_t *threadConnection = newConnnection(_config);
     if (!threadConnection) {
         std::cerr << "edgeWorker: could not persist nodes; connection failed.\n";
@@ -122,7 +119,8 @@ void Neo4jBuilder::edgeWorker(EdgeSpanType edges) {
         "CALL apoc.create.relationship(a, row.type, row.props, b)"
         "YIELD rel "
         "RETURN count(rel)";
-    executeQuery(query);
+
+    executeQuery(query, threadConnection);
     neo4j_close(threadConnection);
 }
 
@@ -130,19 +128,23 @@ void Neo4jBuilder::persist(const NodeManager &nodeMgr) {
     if (!hasConnection()) return;
     clear();
 
-    const std::vector<const GraphNode*>& nodes = nodeMgr.getAllNodes();
+    Neo4jThreadPool pool;
 
     /*
      * Nodes
     */
+    const std::vector<const GraphNode*>& nodes = nodeMgr.getAllNodes();
+
     size_t numBatches = (nodes.size() + _batchSize - 1) / _batchSize;
     for (size_t batch = 0; batch < numBatches; batch++) {
         size_t start = batch * _batchSize;
         size_t end = std::min(start + _batchSize, nodes.size());
 
-        NodeSpanType batchSpan(nodes.begin() + start, nodes.begin() + end);
-        std::jthread(&Neo4jBuilder::nodeWorker, this, batchSpan);
+        NodeSpanType nodeBatch(nodes.begin() + start, nodes.begin() + end);
+        pool.enqueue([this, nodeBatch]{ persistNodeBatch(nodeBatch); });
     }
+
+    pool.wait();
 
     /*
      * Edges
@@ -163,9 +165,11 @@ void Neo4jBuilder::persist(const NodeManager &nodeMgr) {
         size_t start = batch * _batchSize;
         size_t end = std::min(start + _batchSize, edges.size());
 
-        EdgeSpanType edgeSpan(edges.begin() + start, edges.begin() + end);
-        std::jthread(&Neo4jBuilder::edgeWorker, this, edgeSpan);
+        EdgeSpanType edgeBatch(edges.begin() + start, edges.begin() + end);
+        pool.enqueue([this, edgeBatch]{ persistEdgeBatch(edgeBatch); });
     }
+
+    pool.wait();
 }
 
 /*

@@ -17,8 +17,8 @@ private:
     typedef std::span<const GraphNode* const> NodeSpanType;
     typedef std::span<const GraphEdge* const> EdgeSpanType;
 
-    void nodeWorker(NodeSpanType);
-    void edgeWorker(EdgeSpanType);
+    void persistNodeBatch(NodeSpanType);
+    void persistEdgeBatch(EdgeSpanType);
 
     neo4j_connection_t* newConnnection(neo4j_config_t*);
 
@@ -32,7 +32,7 @@ private:
 private:
     neo4j_connection_t *_connection;
     neo4j_config_t *_config;
-    const size_t _batchSize = 5;
+    const size_t _batchSize = 1000;
 
     std::string _username;
     std::string _password;
