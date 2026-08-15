@@ -2,6 +2,7 @@
 
 #include "graph/base/GraphInfo.h"
 #include "graph/base/GraphNode.h"
+#include "graph/base/LLVMUtility.h"
 #include "graph/nodes/BasicBlockNode.h"
 #include "graph/nodes/ParameterNode.h"
 #include "graph/nodes/ReturnNode.h"
@@ -24,19 +25,7 @@ public:
             // !DISubprogram also includes the return type:
             if (llvm::DISubroutineType *type = subprogram->getType()) {
                 llvm::DITypeRefArray typeArray = type->getTypeArray();
-                if (typeArray->getNumOperands() > 0) {
-                    // ..where the 0th element is the fn's ret type.
-                    const llvm::Metadata *operand = typeArray->getOperand(0).get();
-
-                    // !operand here means that we return void.
-                    if (!operand) {
-                        addProperty(NodeProperty::RETURN_TYPE, std::string_view("void"));
-                    } else {
-                        // TODO: we need to cast this to some DI<Derived?Base?>Type then get the type from there.
-                        // ..that can go to some helper ns.
-                        addProperty(NodeProperty::RETURN_TYPE, getLLVMString(operand));
-                    }
-                }
+                addProperty(NodeProperty::RETURN_TYPE, LLVMDebugUtil::getTypeStrFromArray(typeArray, 0));
             }
 
             addProperties({
