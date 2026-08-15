@@ -1,19 +1,28 @@
 #pragma once
 
 #include "graph/base/NodeManager.h"
+#include "graph/base/GraphEdge.h"
 
 #include <neo4j-client.h>
 #include <string>
+#include <span>
 
 class Neo4jBuilder {
 public:
-    Neo4jBuilder(const std::string &username, const std::string &password);
+    Neo4jBuilder(const std::string username, const std::string password);
     inline bool hasConnection() const;
     void persist(const NodeManager&);
 
 private:
-    void executeQuery(const std::string &query);
+    typedef std::span<const GraphNode* const> NodeSpanType;
+    typedef std::span<const GraphEdge* const> EdgeSpanType;
 
+    void nodeWorker(NodeSpanType);
+    void edgeWorker(EdgeSpanType);
+
+    neo4j_connection_t* newConnnection(neo4j_config_t*);
+
+    inline void executeQuery(const std::string &query, neo4j_connection_t *connection = nullptr);
     inline void createIndex();
     inline void clear();
 
@@ -22,5 +31,9 @@ private:
 
 private:
     neo4j_connection_t *_connection;
-    const size_t _batchSize = 1000;
+    neo4j_config_t *_config;
+    const size_t _batchSize = 5;
+
+    std::string _username;
+    std::string _password;
 };

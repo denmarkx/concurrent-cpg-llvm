@@ -4,32 +4,133 @@
 
 #include <algorithm>
 #include <iostream>
+#include <span>
 #include <sstream>
 #include <vector>
+#include <thread>
 
-Neo4jBuilder::Neo4jBuilder(const std::string &username, const std::string &password) {
+// TODO: thread pool
+static constexpr unsigned int NumThreads = 4;
+
+Neo4jBuilder::Neo4jBuilder(const std::string username, const std::string password) : 
+    _username(std::move(username)), _password(std::move(password))
+{
     neo4j_client_init();
 
-    neo4j_config_t* config = neo4j_new_config();
-    neo4j_config_set_username(config, username.c_str());
-    neo4j_config_set_password(config, password.c_str());
+    _config = neo4j_new_config();
+    neo4j_config_set_username(_config, _username.c_str());
+    neo4j_config_set_password(_config, _password.c_str());
 
-    _connection = neo4j_connect(
+    _connection = newConnnection(_config);
+
+    if (!_connection)
+        std::cerr << "Failed to establish connection to Neo4j.\n";
+}
+
+/*
+ * Creates a new connection instance usin the same config as made in instantiation.
+ * Must be properly freed once done with connection.
+*/
+neo4j_connection_t* Neo4jBuilder::newConnnection(neo4j_config_t *config) {
+    return neo4j_connect(
         "bolt://localhost:7687",
         config,
         NEO4J_INSECURE
     );
+}
 
-    if (!_connection)
-        std::cerr << "Failed to establish connection to Neo4j.\n";
-    neo4j_config_free(config);
+void Neo4jBuilder::nodeWorker(NodeSpanType nodes) {
+    neo4j_connection_t *threadConnection = newConnnection(_config);
+    if (!threadConnection) {
+        std::cerr << "nodeWorker: could not persist nodes; connection failed.\n";
+        return;
+    }
+
+    std::ostringstream data;
+    data << "[";
+
+    for (size_t i=0; i < nodes.size(); i++) {
+        if (i > 0) data << ",";
+        data << "{id: '" << nodes[i]->getID() << "', ";
+
+        auto labels = nodes[i]->getLabels();
+        data << "label: [";
+        for (size_t j = 0; j < labels.size(); j++) {
+            data << "'" << labels[j] << "'";
+            if (j != (labels.size()-1))
+                data << ", ";
+        }
+        data << "],";
+
+        for (auto &[propId, v] : nodes[i]->getProperties())  {
+            data << parseKey(node_property_string(propId)) << ": '";
+            data << escapeCypherString(toStringView(v)) << "', ";
+        }
+
+
+        data << "name: '" << escapeCypherString(nodes[i]->getName()) << "'}";
+    }
+    data << "]";
+
+    const std::string query = 
+        "UNWIND " + data.str() + " AS row "
+        "CALL apoc.create.node(row.label, apoc.map.removeKey(row, 'label')) "
+        "YIELD node "
+        "RETURN node";
+
+    executeQuery(query, threadConnection);
+    neo4j_close(threadConnection);
+}
+
+void Neo4jBuilder::edgeWorker(EdgeSpanType edges) {
+    neo4j_connection_t *threadConnection = newConnnection(_config);
+    if (!threadConnection) {
+        std::cerr << "edgeWorker: could not persist nodes; connection failed.\n";
+        return;
+    }
+
+    std::ostringstream data;
+    data << "[";
+
+    for (size_t i=0; i < edges.size(); i++) {
+        if (i > 0) data << ",";
+
+        const GraphEdge* edge = edges[i];
+        data
+            << "{"
+            << "from:'" << edge->start << "',"
+            << "type:'" << edge_type_string(edge->type) << "',"
+            << "to:'" << edge->end << "',";
+
+        data <<  "props:{";
+
+        int j = 0;
+        for (auto &[propId, v] : edge->properties) {
+            data << parseKey(edge_property_string(propId)) << ": '" << v << "'";
+            if (j != edge->properties.size()-1)
+                data << ", ";
+        }
+
+        data << "}}";
+    }
+
+    data << "]";
+
+    const std::string query = 
+        "UNWIND " + data.str() + " AS row "
+        "MATCH (a {id: row.from}), (b {id: row.to}) "
+        "CALL apoc.create.relationship(a, row.type, row.props, b)"
+        "YIELD rel "
+        "RETURN count(rel)";
+    executeQuery(query);
+    neo4j_close(threadConnection);
 }
 
 void Neo4jBuilder::persist(const NodeManager &nodeMgr) {
     if (!hasConnection()) return;
     clear();
 
-    auto nodes = nodeMgr.getAllNodes();
+    const std::vector<const GraphNode*>& nodes = nodeMgr.getAllNodes();
 
     /*
      * Nodes
@@ -39,37 +140,8 @@ void Neo4jBuilder::persist(const NodeManager &nodeMgr) {
         size_t start = batch * _batchSize;
         size_t end = std::min(start + _batchSize, nodes.size());
 
-        std::ostringstream data;
-        data << "[";
-
-        for (size_t i = start; i < end; i++) {
-            if (i > start) data << ",";
-            auto labels = nodes[i]->getLabels();
-
-            data << "{id: '" << nodes[i]->getID() << "', ";
-            data << "label: [";
-            for (size_t j = 0; j < labels.size(); j++) {
-                data << "'" << labels[j] << "'";
-                if (j != (labels.size()-1))
-                    data << ", ";
-            }
-            data << "],";
-
-            for (auto &[propId, v] : nodes[i]->getProperties())  {
-                data << parseKey(node_property_string(propId)) << ": '";
-                data << escapeCypherString(toStringView(v)) << "', ";
-            }
-
-            data << "name: '" << escapeCypherString(nodes[i]->getName()) << "'}";
-        }
-        data << "]";
-
-        const std::string query = 
-            "UNWIND " + data.str() + " AS row "
-            "CALL apoc.create.node(row.label, apoc.map.removeKey(row, 'label')) "
-            "YIELD node "
-            "RETURN node";
-        executeQuery(query);
+        NodeSpanType batchSpan(nodes.begin() + start, nodes.begin() + end);
+        std::jthread(&Neo4jBuilder::nodeWorker, this, batchSpan);
     }
 
     /*
@@ -91,45 +163,22 @@ void Neo4jBuilder::persist(const NodeManager &nodeMgr) {
         size_t start = batch * _batchSize;
         size_t end = std::min(start + _batchSize, edges.size());
 
-        std::ostringstream data;
-        data << "[";
-
-        for (size_t i = start; i < end; i++) {
-            if (i > start) data << ",";
-
-            const GraphEdge* edge = edges[i];
-            data
-                << "{"
-                << "from:'" << edge->start << "',"
-                << "type:'" << edge_type_string(edge->type) << "',"
-                << "to:'" << edge->end << "',";
-
-            data <<  "props:{";
-
-            int j = 0;
-            for (auto &[propId, v] : edge->properties) {
-                data << parseKey(edge_property_string(propId)) << ": '" << v << "'";
-                if (j != edge->properties.size()-1)
-                    data << ", ";
-            }
-
-            data << "}}";
-        }
-
-        data << "]";
-
-        const std::string query = 
-            "UNWIND " + data.str() + " AS row "
-            "MATCH (a {id: row.from}), (b {id: row.to}) "
-            "CALL apoc.create.relationship(a, row.type, row.props, b)"
-            "YIELD rel "
-            "RETURN count(rel)";
-        executeQuery(query);
+        EdgeSpanType edgeSpan(edges.begin() + start, edges.begin() + end);
+        std::jthread(&Neo4jBuilder::edgeWorker, this, edgeSpan);
     }
 }
 
-void Neo4jBuilder::executeQuery(const std::string &query) {
-    neo4j_result_stream_t *result = neo4j_run(_connection, query.c_str(), neo4j_null);
+/*
+ * Executes the given query using a connection. If connection is not given,
+ * it defaults to the member connection created during initialization.
+*/
+void Neo4jBuilder::executeQuery(const std::string &query, neo4j_connection_t *connection) {
+    neo4j_result_stream_t *result = neo4j_run(
+        (connection == nullptr) ? _connection : connection,
+        query.c_str(),
+        neo4j_null
+    );
+
     if (neo4j_check_failure(result)) {
         std::cerr << "\nFailed to execute query:\n";
         std::cerr << neo4j_error_message(result) << "\n";
