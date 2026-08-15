@@ -5,6 +5,8 @@
 #include "graph/nodes/BasicBlockNode.h"
 #include "graph/nodes/ParameterNode.h"
 #include "graph/nodes/ReturnNode.h"
+#include "llvm/IR/DebugInfoMetadata.h"
+#include "llvm/IR/Metadata.h"
 
 #include <llvm/IR/Attributes.h>
 #include <llvm/IR/Instructions.h>
@@ -15,6 +17,35 @@ public:
     FunctionNode(const llvm::Function *f, NodeManager *nodeMgr) :
         GraphNode(f, nodeMgr, NodeType::FUNCTION, f->getName().str(), {"Function"}) {
 
+        // Functions are not instructions..but they can also get debug loc info:
+        // ..just not using the same getDebugLoc API.
+        llvm::DISubprogram *subprogram = f->getSubprogram();
+        if (subprogram) {
+            // !DISubprogram also includes the return type:
+            if (llvm::DISubroutineType *type = subprogram->getType()) {
+                llvm::DITypeRefArray typeArray = type->getTypeArray();
+                if (typeArray->getNumOperands() > 0) {
+                    // ..where the 0th element is the fn's ret type.
+                    const llvm::Metadata *operand = typeArray->getOperand(0).get();
+
+                    // !operand here means that we return void.
+                    if (!operand) {
+                        addProperty(NodeProperty::RETURN_TYPE, std::string_view("void"));
+                    } else {
+                        // TODO: we need to cast this to some DI<Derived?Base?>Type then get the type from there.
+                        // ..that can go to some helper ns.
+                        addProperty(NodeProperty::RETURN_TYPE, getLLVMString(operand));
+                    }
+                }
+            }
+
+            addProperties({
+                {NodeProperty::DBG_FILE, subprogram->getFile()->getFilename().str()},
+                {NodeProperty::DBG_LINE, std::to_string(subprogram->getLine())},
+            });
+        }
+
+        // Attributes:
         const llvm::AttributeSet attrSet = f->getAttributes().getFnAttrs();
 
         for (const llvm::Attribute &attr : attrSet) {

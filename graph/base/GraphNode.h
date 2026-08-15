@@ -48,6 +48,11 @@ protected:
     void addEdge(const llvm::Value*, EdgeType, EdgePropertyMapType&&);
     void addEdge(const llvm::Value*, EdgeType);
 
+    void handleDebugLocation(const llvm::DebugLoc&);
+
+private:
+    void handleDebugMetadata();
+
 protected:
     NodeManager* _nodeMgr;
 

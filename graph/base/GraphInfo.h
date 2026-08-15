@@ -1,5 +1,6 @@
 #pragma once
 
+#include "llvm/IR/Metadata.h"
 #include "llvm/Support/AtomicOrdering.h"
 #include "llvm/Support/raw_ostream.h"
 #include "llvm/IR/Value.h"
@@ -123,6 +124,11 @@ enum NodeProperty {
     READ_ONLY,
     WRITE_ONLY,
     STRUCT_RET,
+
+    // Debug Metadata:
+    DBG_FILE,
+    DBG_LINE,
+    DBG_COLUMN,
 };
 
 enum EdgeProperty {
@@ -178,6 +184,9 @@ constexpr std::string_view node_property_string(NodeProperty prop) {
         case NodeProperty::READ_ONLY: return "read_only";
         case NodeProperty::WRITE_ONLY: return "write_only";
         case NodeProperty::STRUCT_RET: return "sret";
+        case NodeProperty::DBG_FILE: return "file";
+        case NodeProperty::DBG_LINE: return "line";
+        case NodeProperty::DBG_COLUMN: return "column";
         default: return "Unknown";
     }
 };
@@ -193,8 +202,9 @@ template<typename T>
 std::string getLLVMString(const T type) {
     static_assert(
         std::is_base_of_v<llvm::Type, std::remove_pointer_t<T>> ||
-        std::is_base_of_v<llvm::Value, std::remove_pointer_t<T>>,
-        "T must be derived from llvm::Type or Value."
+        std::is_base_of_v<llvm::Value, std::remove_pointer_t<T>> ||
+        std::is_base_of_v<llvm::Metadata, std::remove_pointer_t<T>>,
+        "T must be derived from llvm::Type, Value, or Metadata."
     );
 
     std::string stream;

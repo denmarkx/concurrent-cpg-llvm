@@ -1,4 +1,5 @@
 #include "GraphNode.h"
+#include "llvm/IR/DebugInfoMetadata.h"
 
 GraphNode::GraphNode(
     const llvm::Value* value,
@@ -13,7 +14,9 @@ GraphNode::GraphNode(
     _nodeType(nodeType),
     _name(std::move(name)),
     _labels(std::move(labels))
-{}
+{
+    handleDebugMetadata();
+}
 
 void GraphNode::setNameAsDump() {
     if (!_value) return;
@@ -23,6 +26,26 @@ void GraphNode::setNameAsDump() {
     _value->print(os);
 
     _name = os.str();
+}
+
+void GraphNode::handleDebugMetadata() {
+    // Only applicable to instructions:
+    const llvm::Instruction *instr = llvm::dyn_cast<llvm::Instruction>(_value);
+    if (!instr) return;
+
+    const llvm::DebugLoc &loc = instr->getDebugLoc();
+    handleDebugLocation(loc);
+}
+
+void GraphNode::handleDebugLocation(const llvm::DebugLoc &loc) {
+    if (!loc.get()) return;
+    
+    llvm::DIScope *scope = dyn_cast<llvm::DIScope>(loc.getScope());
+    addProperties({
+        {NodeProperty::DBG_FILE, scope->getFilename().str()},
+        {NodeProperty::DBG_LINE, std::to_string(loc.getLine())},
+        {NodeProperty::DBG_COLUMN, std::to_string(loc.getCol())},
+    });
 }
 
 void GraphNode::addProperty(NodeProperty propId, StringType value) {
