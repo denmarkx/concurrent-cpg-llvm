@@ -169,6 +169,6 @@ inline std::string Neo4jBuilder::parseKey(std::string_view key) {
     std::string parsedKey = "";
     std::copy_if(key.begin(), key.end(),
         std::back_inserter(parsedKey),
-        [](unsigned char c){ return std::isalnum(c); });
+        [](unsigned char c){ return std::isalnum(c) || c == '_'; });
     return parsedKey;
 }
