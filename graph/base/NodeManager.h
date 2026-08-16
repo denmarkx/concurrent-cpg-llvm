@@ -27,7 +27,18 @@ public:
         return *node;
     }
 
-    auto getAllNodesOfType(NodeType type) const;
+    // TODO: it would probably be better to make nodeType static per class
+    // because then i can do soemthing like return n->nodeTy == T::nodeType and filter to return T.
+    template <typename T>
+    auto getAllNodesOfType() {
+        return _nodes
+            | std::views::filter([](const GraphNode *n) {
+                return dynamic_cast<const T*>(n) != nullptr;
+            })
+            | std::views::transform([](const GraphNode *n) {
+                return dynamic_cast<const T*>(n);
+            });
+    }
 
 private:
     void registerNode(const llvm::Value*, GraphNode*);

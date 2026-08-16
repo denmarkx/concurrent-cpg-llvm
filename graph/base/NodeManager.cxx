@@ -72,12 +72,6 @@ const std::vector<const GraphNode*>& NodeManager::getAllNodes() const {
     return _nodes;
 }
 
-auto NodeManager::getAllNodesOfType(NodeType type) const {
-    return _nodes | std::views::filter([&type](const GraphNode *n) {
-        return n->getNodeType() == type;
-    });
-}
-
 GraphNode* NodeManager::handleValue(const llvm::Value &value) {
     GraphNode *node = nullptr;
 

@@ -1,6 +1,9 @@
 #include "ControlFlowGraph.h"
+#include "graph/nodes/FunctionNode.h"
 
 bool ControlFlowGraph::runOnModule(llvm::Module&) {
+    for (const FunctionNode *node :  _nodeMgr.getAllNodesOfType<FunctionNode>()) {
+    }
     return false;
 }
 
