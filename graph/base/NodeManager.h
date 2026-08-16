@@ -47,6 +47,8 @@ private:
 
         for (GraphNode *child : node->getChildren())
             registerNode(nullptr, child);
+
+        node->postInit(specInstr);
         return node;
     }
 

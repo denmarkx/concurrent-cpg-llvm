@@ -17,11 +17,13 @@
 #include "graph/nodes/GlobalVariableNode.h"
 #include "graph/nodes/InsertValueNode.h"
 #include "graph/nodes/InvokeNode.h"
+#include "graph/nodes/LandingPadNode.h"
 #include "graph/nodes/LoadNode.h"
 #include "graph/nodes/NullNode.h"
 #include "graph/nodes/ParameterNode.h"
 #include "graph/nodes/FunctionNode.h"
 #include "graph/nodes/PhiNode.h"
+#include "graph/nodes/ResumeNode.h"
 #include "graph/nodes/ReturnNode.h"
 #include "graph/nodes/SelectNode.h"
 #include "graph/nodes/StoreNode.h"
@@ -31,11 +33,14 @@
 #include "llvm/ADT/TypeSwitch.h"
 #include "llvm/IR/Argument.h"
 #include "llvm/IR/BasicBlock.h"
+#include "llvm/IR/Constant.h"
+#include "llvm/IR/Constants.h"
 #include "llvm/IR/GlobalVariable.h"
 #include "llvm/IR/InstrTypes.h"
 #include "llvm/IR/Instructions.h"
 #include "llvm/IR/Intrinsics.h"
 #include "llvm/IR/IntrinsicInst.h"
+#include "llvm/IR/Value.h"
 #include "llvm/Support/Casting.h"
 
 void NodeManager::registerNode(const llvm::Value *v, GraphNode *node) {
@@ -95,15 +100,24 @@ GraphNode* NodeManager::handleValue(const llvm::Value &value) {
         .Case<llvm::GlobalVariable>([&](const llvm::GlobalVariable *v) {
             node = createNode<GlobalVariableNode, llvm::GlobalVariable>(*v);
         })
+        .Case<llvm::UndefValue>([&](const llvm::UndefValue *v) {
+            node = createNode<UndefNode, llvm::UndefValue>(*v);
+        })
+        // Constant Expressions are handled a bit differently:
+        .Case<llvm::ConstantExpr>([&](const llvm::ConstantExpr *v) {
+            // ..since it would be a pain to have to do some ConstantExpr node for all 6 types,
+            // we treat the expr itself as if it was an instruction.
+            node = handleInstruction(*v->getAsInstruction());
+        })
         .Default([](const llvm::Value* v) {
-            llvm::outs() << "Unhandled value type: " << *v << "\n";
+            llvm::outs() << "Unhandled value type: " << *v << " (type= " << v->getValueID() << ")\n";
         });
 
     return node;
 }
 
 GraphNode* NodeManager::handleInstruction(const llvm::Instruction &instr) {
-    // Intrinsics are called, so we handle as appropriate:
+    // Intrinsics/ASM are called, so we handle as appropriate:
     if (instr.getOpcode() == llvm::Instruction::Call || instr.getOpcode() == llvm::Instruction::Invoke) {
         const llvm::CallBase *call = llvm::dyn_cast<llvm::CallBase>(&instr);
 
@@ -111,6 +125,9 @@ GraphNode* NodeManager::handleInstruction(const llvm::Instruction &instr) {
             AllocaDbgDeclare::handleIntrinsic(llvm::dyn_cast<llvm::DbgDeclareInst>(&instr), this);
             return nullptr;
         }
+
+        // For now, we don't handle asm.
+        if (call->isInlineAsm()) return nullptr;
     }
 
     switch(instr.getOpcode()) {
@@ -131,6 +148,8 @@ GraphNode* NodeManager::handleInstruction(const llvm::Instruction &instr) {
         case llvm::Instruction::ExtractValue: { return createNode<ExtractValueNode, llvm::ExtractValueInst>(instr); }
         case llvm::Instruction::InsertValue: { return createNode<InsertValueNode, llvm::InsertValueInst>(instr); }
         case llvm::Instruction::Select: { return createNode<SelectNode, llvm::SelectInst>(instr); }
+        case llvm::Instruction::LandingPad: { return createNode<LandingPadNode, llvm::LandingPadInst>(instr); }
+        case llvm::Instruction::Resume: { return createNode<ResumeNode, llvm::ResumeInst>(instr); }
 
         // Cast Instructions
         case llvm::Instruction::Trunc:
@@ -176,6 +195,8 @@ GraphNode* NodeManager::handleInstruction(const llvm::Instruction &instr) {
         case llvm::Instruction::FRem: {
             return createNode<BinaryOperatorNode, llvm::BinaryOperator>(instr);
         }
+
+        case llvm::Instruction::Unreachable: { return nullptr; }
 
         default:
             llvm::outs() << "Unhandled instruction type: " << instr.getOpcodeName() << "\n";

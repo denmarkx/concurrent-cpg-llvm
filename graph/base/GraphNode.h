@@ -1,5 +1,6 @@
 #pragma once
 
+#include "llvm/IR/Instruction.h"
 #include "llvm/IR/Value.h"
 
 #include "graph/base/GraphInfo.h"
@@ -26,6 +27,7 @@ public:
         std::vector<std::string_view> labels
     );
     virtual ~GraphNode() = default;
+    virtual void postInit(const llvm::Value*) {};
 
     void setNameAsDump();
     const std::string& getName() const;
@@ -63,7 +65,7 @@ protected:
 private:
     const unsigned int _id;
     const llvm::Value *_value;
-    const NodeType _nodeType = NodeType::UNDEFINED_NODE;
+    const NodeType _nodeType = NodeType::UNKNOWN_NODE;
 
     std::string _name;
     NodeLabelType _labels;

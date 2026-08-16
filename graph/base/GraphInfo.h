@@ -13,7 +13,7 @@
 typedef std::variant<std::string, std::string_view> StringType;
 
 enum NodeType {
-    UNDEFINED_NODE,
+    UNKNOWN_NODE,
     FUNCTION,
     BASIC_BLOCK,
     ALLOCA,
@@ -40,6 +40,10 @@ enum NodeType {
     GLOBAL_ALIAS,
     NULL_VALUE,
     BINARY_OP,
+    UNDEF,
+    LANDING_PAD,
+    CONSTANT_EXPR,
+    RESUME,
 };
 
 enum EdgeType {
@@ -129,6 +133,9 @@ enum NodeProperty {
     DBG_FILE,
     DBG_LINE,
     DBG_COLUMN,
+
+    // Landing pad flags:
+    LANDING_FLAG,
 };
 
 enum EdgeProperty {
@@ -187,6 +194,7 @@ constexpr std::string_view node_property_string(NodeProperty prop) {
         case NodeProperty::DBG_FILE: return "file";
         case NodeProperty::DBG_LINE: return "line";
         case NodeProperty::DBG_COLUMN: return "column";
+        case NodeProperty::LANDING_FLAG: return "landing_flag";
         default: return "Unknown";
     }
 };
