@@ -11,26 +11,24 @@
 #include "parsing/Neo4jBuilder.h"
 
 bool GraphParserPass::runOnModule(llvm::Module &module) {
-    NodeManager *nodeMgr = new NodeManager();
-
     for (const llvm::GlobalVariable &global : module.globals())
-        nodeMgr->getOrCreateNode(&global);
+        _nodeMgr.getOrCreateNode(&global);
 
     for (const llvm::GlobalAlias &alias : module.aliases())
-        nodeMgr->getOrCreateNode(&alias);
+        _nodeMgr.getOrCreateNode(&alias);
 
     for (const llvm::Function& function : module) {
         // Ignore llvm.dbg.declare intrinsic:
         if (function.getIntrinsicID() == llvm::Intrinsic::dbg_declare) continue;
 
-        FunctionNode &funcNode = nodeMgr->getOrCreateNode<FunctionNode>(&function);
+        FunctionNode &funcNode = _nodeMgr.getOrCreateNode<FunctionNode>(&function);
         
         for (const llvm::BasicBlock& block : function) {
-            BasicBlockNode &blockNode = nodeMgr->getOrCreateNode<BasicBlockNode>(&block);
+            BasicBlockNode &blockNode = _nodeMgr.getOrCreateNode<BasicBlockNode>(&block);
             funcNode.insertBlock(&blockNode);
 
             for (const llvm::Instruction& instruction : block) {
-                GraphNode *node = nodeMgr->handleInstruction(instruction);
+                GraphNode *node = _nodeMgr.handleInstruction(instruction);
                 if (!node) continue;
 
                 if (node->getNodeType() == NodeType::RETURN) {
@@ -43,7 +41,7 @@ bool GraphParserPass::runOnModule(llvm::Module &module) {
 
     // TODO: this technically doesnt belong here
     Neo4jBuilder neo4jBuilder = Neo4jBuilder("neo4j", "00000000");
-    neo4jBuilder.persist(*nodeMgr);
+    neo4jBuilder.persist(_nodeMgr);
     return false;
 }
 

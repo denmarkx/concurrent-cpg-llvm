@@ -1,5 +1,6 @@
 #pragma once
 
+#include "graph/base/NodeManager.h"
 #include "llvm/IR/Instruction.h"
 
 #include "llvm/Analysis/Passes.h"
@@ -13,12 +14,15 @@
 */
 class Subgraph : public llvm::ModulePass {
 public:
-    Subgraph() : llvm::ModulePass(ID) {}
+    Subgraph(NodeManager &nodeMgr) : llvm::ModulePass(ID), _nodeMgr(nodeMgr) {}
     virtual bool runOnModule(llvm::Module&) = 0;
     virtual ~Subgraph() = default;
 
 public:
     static char ID;
+
+protected:
+    NodeManager &_nodeMgr;
 };
 
 inline char Subgraph::ID = 0;

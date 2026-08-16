@@ -11,10 +11,12 @@ class NodeManager;
 
 class GraphParserPass : public llvm::ModulePass {
 public:
-    GraphParserPass() : llvm::ModulePass(ID) {}
+    GraphParserPass(NodeManager &nodeMgr) : llvm::ModulePass(ID), _nodeMgr(nodeMgr) {}
     bool runOnModule(llvm::Module&) override;
 
 public:
     static char ID;
 
+private:
+    NodeManager &_nodeMgr;
 };

@@ -1,5 +1,6 @@
 #include "parsing/GraphParserPass.h"
 #include "subgraph/ControlFlowGraph.h"
+#include "graph/base/NodeManager.h"
 #include "llvm/IR/LegacyPassManager.h"
 #include "llvm/IRReader/IRReader.h"
 #include "llvm/Support/SourceMgr.h"
@@ -17,9 +18,11 @@ int main() {
         return 0;
     }
 
+    NodeManager *nodeMgr = new NodeManager();
+
     llvm::legacy::PassManager PM;
-    PM.add(new GraphParserPass());
-    PM.add(new ControlFlowGraph());
+    PM.add(new GraphParserPass(*nodeMgr));
+    PM.add(new ControlFlowGraph(*nodeMgr));
     PM.run(*module);
     return 0;
 }
