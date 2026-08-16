@@ -32,7 +32,7 @@ public:
             // Connection to parameter..if we can:
             if (callee) {
                 ParameterNode &parameter = nodeMgr->getOrCreateNode<ParameterNode>(callee->getArg(i));
-                parameter.setArgument(&arg);
+                arg.addEdge(parameter, EdgeType::ARGUMENT_TO);
             }
         }
     }

@@ -33,7 +33,6 @@
 #include "llvm/ADT/TypeSwitch.h"
 #include "llvm/IR/Argument.h"
 #include "llvm/IR/BasicBlock.h"
-#include "llvm/IR/Constant.h"
 #include "llvm/IR/Constants.h"
 #include "llvm/IR/GlobalVariable.h"
 #include "llvm/IR/InstrTypes.h"
@@ -73,6 +72,12 @@ const std::vector<const GraphNode*>& NodeManager::getAllNodes() const {
     return _nodes;
 }
 
+auto NodeManager::getAllNodesOfType(NodeType type) const {
+    return _nodes | std::views::filter([&type](const GraphNode *n) {
+        return n->getNodeType() == type;
+    });
+}
+
 GraphNode* NodeManager::handleValue(const llvm::Value &value) {
     GraphNode *node = nullptr;
 
@@ -81,8 +86,6 @@ GraphNode* NodeManager::handleValue(const llvm::Value &value) {
             node = createNode<ConstantIntNode, llvm::ConstantInt>(*v);
         })
         .Case<llvm::Argument>([&](const llvm::Argument *v) {
-            // Non-formal arguments should not come through here.
-            // TODO: how to check this?
             node = createNode<ParameterNode, llvm::Argument>(*v);
         })
         .Case<llvm::Function>([&](const llvm::Function *v) {

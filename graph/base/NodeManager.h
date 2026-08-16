@@ -3,10 +3,12 @@
 struct GraphNode;
 
 #include "parsing/GraphParserPass.h"
+#include "graph/base/GraphInfo.h"
 
 #include <llvm/ADT/DenseMap.h>
 #include <llvm/IR/Value.h>
 #include <vector>
+#include <ranges>
 
 class NodeManager {
 public:
@@ -24,6 +26,8 @@ public:
         assert(node != nullptr && "getOrCreateNode<T>: Failed to cast node to T.");
         return *node;
     }
+
+    auto getAllNodesOfType(NodeType type) const;
 
 private:
     void registerNode(const llvm::Value*, GraphNode*);

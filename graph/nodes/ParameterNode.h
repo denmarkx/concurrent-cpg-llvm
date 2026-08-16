@@ -15,6 +15,8 @@ public:
         addIfAttributeExists(v, NodeProperty::READ_ONLY, llvm::Attribute::ReadOnly);
         addIfAttributeExists(v, NodeProperty::WRITE_ONLY, llvm::Attribute::WriteOnly);
         addIfAttributeExists(v, NodeProperty::STRUCT_RET, llvm::Attribute::StructRet);
+
+        addEdge(nodeMgr->getOrCreateNode(v->getParent()), EdgeType::PARAMETER_OF);
     }
 
     void setIndex(unsigned int index) {
@@ -22,7 +24,6 @@ public:
     }
 
     void setArgument(const GraphNode *node) {
-        addEdge(*node, EdgeType::CONNECTION);
         _argument = node;
     }
 

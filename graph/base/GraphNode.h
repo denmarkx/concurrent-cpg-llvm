@@ -44,12 +44,12 @@ public:
 
     const std::vector<GraphNode*>& getChildren() const;
 
-protected:
     void addEdge(const GraphNode&, EdgeType, EdgePropertyMapType&&);
     void addEdge(const GraphNode&, EdgeType);
     void addEdge(const llvm::Value*, EdgeType, EdgePropertyMapType&&);
     void addEdge(const llvm::Value*, EdgeType);
 
+protected:
     void handleDebugLocation(const llvm::DebugLoc&);
     void setName(std::string name);
 

@@ -63,7 +63,8 @@ enum EdgeType {
     CALLS,
     ARGUMENT,
     RETURNS,
-    CONNECTION,
+    PARAMETER_OF,
+    ARGUMENT_TO,
 
     // Conditional branch:
     CONDITION,
@@ -153,7 +154,9 @@ constexpr std::string_view edge_type_string(EdgeType type) {
         case EdgeType::CALLS: return "CALLS";
         case EdgeType::ARGUMENT: return "ARG";
         case EdgeType::RETURNS: return "RETURNS";
-        case EdgeType::CONNECTION: return "CONNECTION";
+        case EdgeType::RETURN_VALUE: return "RETURN_VALUE";
+        case EdgeType::PARAMETER_OF: return "PARAMETER";
+        case EdgeType::ARGUMENT_TO: return "ARGUMENT_TO";
         case EdgeType::SOURCE: return "SRC";
         case EdgeType::CONDITION: return "CONDITION";
         case EdgeType::PHI_CANDIDATE: return "CANDIDATE";

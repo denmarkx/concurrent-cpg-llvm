@@ -16,8 +16,9 @@
 class FunctionNode : public GraphNode {
 public:
     FunctionNode(const llvm::Function *f, NodeManager *nodeMgr) :
-        GraphNode(f, nodeMgr, NodeType::FUNCTION, f->getName().str(), {"Function"}) {
+        GraphNode(f, nodeMgr, NodeType::FUNCTION, f->getName().str(), {"Function"}) {}
 
+    void postInit(const llvm::Function *f) {
         // Functions are not instructions..but they can also get debug loc info:
         // ..just not using the same getDebugLoc API.
         llvm::DISubprogram *subprogram = f->getSubprogram();
@@ -67,7 +68,7 @@ public:
         // Parameters:
         _parameters.reserve(f->arg_size());
         for (size_t i=0; i < f->arg_size(); i++) {
-            ParameterNode *parameter = &nodeMgr->getOrCreateNode<ParameterNode>(f->args().begin() + i);
+            ParameterNode *parameter = &_nodeMgr->getOrCreateNode<ParameterNode>(f->args().begin() + i);
             parameter->setIndex(i);
             _parameters.push_back(parameter);
         }
