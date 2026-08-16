@@ -1,0 +1,24 @@
+#pragma once
+
+#include "llvm/IR/Instruction.h"
+
+#include "llvm/Analysis/Passes.h"
+#include "llvm/IR/Module.h"
+#include "llvm/IR/Value.h"
+#include "llvm/Pass.h"
+
+/*
+ * Subgraph is a base class for graphs that don't fall under the base graph.
+ * The derived class is responsible for registering the pass.
+*/
+class Subgraph : public llvm::ModulePass {
+public:
+    Subgraph() : llvm::ModulePass(ID) {}
+    virtual bool runOnModule(llvm::Module&) = 0;
+    virtual ~Subgraph() = default;
+
+public:
+    static char ID;
+};
+
+inline char Subgraph::ID = 0;

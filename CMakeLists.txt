@@ -14,6 +14,7 @@ llvm_map_components_to_libnames(LLVM_LIBS ${LLVM_LINK_COMPONENTS})
 set(SOURCES
     graph/base/GraphNode.cxx
     graph/base/NodeManager.cxx
+    subgraph/ControlFlowGraph.cxx
     parsing/GraphParserPass.cxx
     parsing/Neo4jBuilder.cxx
 )
