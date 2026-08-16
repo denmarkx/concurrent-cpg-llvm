@@ -103,7 +103,7 @@ void Neo4jBuilder::persistEdgeBatch(EdgeSpanType edges) {
 
         int j = 0;
         for (auto &[propId, v] : edge->properties) {
-            data << parseKey(edge_property_string(propId)) << ": '" << v << "'";
+            data << parseKey(edge_property_string(propId)) << ": '" << escapeCypherString(toStringView(v)) << "'";
             if (j != edge->properties.size()-1)
                 data << ", ";
         }

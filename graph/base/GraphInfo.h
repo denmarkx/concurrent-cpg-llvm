@@ -88,6 +88,9 @@ enum EdgeType {
 
     // Global alias
     ALIAS_OF,
+
+    // CFG
+    CFG,
 };
 
 enum NodeProperty {
@@ -141,6 +144,13 @@ enum NodeProperty {
 
 enum EdgeProperty {
     PHI_BLOCK,
+
+    // CFG:
+    CFG_TYPE,
+};
+
+enum CFGEdgeProperty {
+    CFG_DEFAULT,
 };
 
 constexpr std::string_view edge_type_string(EdgeType type) {
@@ -205,6 +215,13 @@ constexpr std::string_view node_property_string(NodeProperty prop) {
 constexpr std::string_view edge_property_string(EdgeProperty prop) {
     switch(prop) {
         case EdgeProperty::PHI_BLOCK: return "phi_block";
+        default: return "Unknown";
+    }
+};
+
+constexpr std::string_view cfg_property_string(CFGEdgeProperty type) {
+    switch(type) {
+        case CFGEdgeProperty::CFG_DEFAULT: return "default";
         default: return "Unknown";
     }
 };

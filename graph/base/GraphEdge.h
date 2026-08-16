@@ -3,7 +3,7 @@
 #include "graph/base/GraphInfo.h"
 #include "graph/base/NodeManager.h"
 
-typedef std::unordered_map<EdgeProperty, std::string> EdgePropertyMapType;
+typedef std::unordered_map<EdgeProperty, StringType> EdgePropertyMapType;
 
 struct GraphEdge {
     const unsigned int start;

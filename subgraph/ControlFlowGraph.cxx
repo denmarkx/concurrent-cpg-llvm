@@ -1,10 +1,38 @@
 #include "ControlFlowGraph.h"
-#include "graph/nodes/FunctionNode.h"
+#include "graph/base/GraphEdge.h"
+#include "graph/base/GraphInfo.h"
 
 bool ControlFlowGraph::runOnModule(llvm::Module&) {
-    for (const FunctionNode *node :  _nodeMgr.getAllNodesOfType<FunctionNode>()) {
-    }
+    for (const FunctionNode *node :  _nodeMgr.getAllNodesOfType<FunctionNode>())
+        visitFunction(*node);
     return false;
+}
+
+/*
+ * <func> --> <entry block>
+*/
+void ControlFlowGraph::visitFunction(const FunctionNode &node) {
+    const std::vector<const BasicBlockNode*> blocks = node.getBlocks();
+
+    if (blocks.size() >= 1)
+        addEdge(node, *blocks.at(0));
+
+    for (const BasicBlockNode *block : blocks)
+        visitBlock(*block);
+}
+
+void ControlFlowGraph::visitBlock(const BasicBlockNode &block) {
+}
+
+void ControlFlowGraph::addEdge(const GraphNode &start, const GraphNode &end, CFGEdgeProperty property) {
+    _edges.push_back(
+        GraphEdge {
+            start.getID(),
+            end.getID(),
+            EdgeType::CFG, 
+            {{ EdgeProperty::CFG_TYPE, cfg_property_string(property)}}
+        }
+    );
 }
 
 static llvm::RegisterPass<ControlFlowGraph> X("cfg", "ControlFlowGraph", true, true);
