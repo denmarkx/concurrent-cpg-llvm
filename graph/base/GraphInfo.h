@@ -179,6 +179,7 @@ constexpr std::string_view edge_type_string(EdgeType type) {
         case EdgeType::CASE_SUCCESSOR: return "CASE_SUCCESSOR";
         case EdgeType::CASE_DEFAULT_SUCCESSOR: return "CASE_DEFAULT_SUCCESSOR";
         case EdgeType::ALIAS_OF: return "ALIAS_OF";
+        case EdgeType::CFG: return "CFG";
         default: return "Unknown";
     }
 };
@@ -215,6 +216,7 @@ constexpr std::string_view node_property_string(NodeProperty prop) {
 constexpr std::string_view edge_property_string(EdgeProperty prop) {
     switch(prop) {
         case EdgeProperty::PHI_BLOCK: return "phi_block";
+        case EdgeProperty::CFG_TYPE: return "cfg_type";
         default: return "Unknown";
     }
 };

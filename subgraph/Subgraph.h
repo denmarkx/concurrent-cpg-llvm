@@ -2,6 +2,7 @@
 
 #include "graph/base/GraphEdge.h"
 #include "graph/base/NodeManager.h"
+#include "subgraph/SubgraphManager.h"
 #include "llvm/IR/Instruction.h"
 
 #include "llvm/Analysis/Passes.h"
@@ -16,20 +17,19 @@
 */
 class Subgraph : public llvm::ModulePass {
 public:
-    Subgraph(NodeManager &nodeMgr) : llvm::ModulePass(ID), _nodeMgr(nodeMgr) {}
+    Subgraph(NodeManager &nodeMgr, SubgraphManager &subgraphMgr, SubgraphType type) 
+        : llvm::ModulePass(ID), _nodeMgr(nodeMgr), _subgraphMgr(subgraphMgr), _type(type) {}
+
     virtual bool runOnModule(llvm::Module&) = 0;
     virtual ~Subgraph() = default;
 
-    std::vector<const GraphNode*>& getNodes() { return _nodes; }
-    std::vector<const GraphEdge*>& getEdges() { return _edges; }
-
 protected:
     void insertNode(const GraphNode* node) {
-        _nodes.push_back(node);
+        // _nodes.push_back(node);
     }
 
-    void insertEdge(const GraphEdge* edge) {
-        _edges.push_back(edge);
+    void insertEdge(const GraphEdge *edge) {
+        _subgraphMgr.addEdge(_type, edge);
     }
 
 public:
@@ -37,14 +37,8 @@ public:
 
 protected:
     NodeManager &_nodeMgr;
-
-    /*
-     * The subgraph may populate the base graph with
-     * new nodes and edges. Those are kept here and
-     * eventually propagated down to the builder.
-    */
-    std::vector<const GraphNode*> _nodes;
-    std::vector<const GraphEdge*> _edges;
+    SubgraphManager &_subgraphMgr;
+    SubgraphType _type;
 };
 
 inline char Subgraph::ID = 0;

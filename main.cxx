@@ -2,6 +2,7 @@
 #include "parsing/Neo4jBuilder.h"
 #include "subgraph/ControlFlowGraph.h"
 #include "graph/base/NodeManager.h"
+#include "subgraph/SubgraphManager.h"
 #include "llvm/IR/LegacyPassManager.h"
 #include "llvm/IRReader/IRReader.h"
 #include "llvm/Support/SourceMgr.h"
@@ -20,11 +21,14 @@ int main() {
     }
 
     NodeManager *nodeMgr = new NodeManager();
+    SubgraphManager *subgraphMgr = new SubgraphManager();
 
     llvm::legacy::PassManager PM;
     PM.add(new GraphParserPass(*nodeMgr));
-    PM.add(new ControlFlowGraph(*nodeMgr));
-    PM.add(new Neo4jBuilder("neo4j", "00000000", *nodeMgr));
+    PM.add(new ControlFlowGraph(*nodeMgr, *subgraphMgr));
     PM.run(*module);
+
+    Neo4jBuilder builder = Neo4jBuilder("neo4j", "00000000");
+    builder.persist(*nodeMgr, *subgraphMgr);
     return 0;
 }

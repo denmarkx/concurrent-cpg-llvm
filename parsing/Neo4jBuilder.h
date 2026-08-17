@@ -2,18 +2,18 @@
 
 #include "graph/base/NodeManager.h"
 #include "graph/base/GraphEdge.h"
-#include "llvm/Pass.h"
+#include "subgraph/SubgraphManager.h"
 
 #include <neo4j-client.h>
 #include <string>
 #include <span>
 
-class Neo4jBuilder : public llvm::ImmutablePass {
+class Neo4jBuilder {
 public:
-    Neo4jBuilder(const std::string username, const std::string password, NodeManager& nodeMgr);
-    bool doInitialization(llvm::Module&) override;
+    Neo4jBuilder(const std::string username, const std::string password);
+    void persist(NodeManager&, SubgraphManager&);
+
     inline bool hasConnection() const;
-    // void persist(const NodeManager&);
 
 public:
     static char ID;
@@ -38,7 +38,6 @@ private:
     neo4j_connection_t *_connection;
     neo4j_config_t *_config;
     const size_t _batchSize = 1000;
-    NodeManager &_nodeMgr;
 
     std::string _username;
     std::string _password;

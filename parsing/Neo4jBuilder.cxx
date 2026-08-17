@@ -3,7 +3,8 @@
 #include "parsing/Neo4jThreadPool.h"
 #include "graph/base/GraphEdge.h"
 #include "graph/base/GraphNode.h"
-#include "llvm/Pass.h"
+#include "subgraph/Subgraph.h"
+#include "subgraph/SubgraphManager.h"
 
 #include <algorithm>
 #include <iostream>
@@ -11,8 +12,8 @@
 #include <vector>
 #include <span>
 
-Neo4jBuilder::Neo4jBuilder(const std::string username, const std::string password, NodeManager& nodeMgr) : 
-    llvm::ImmutablePass(ID), _username(std::move(username)), _password(std::move(password)), _nodeMgr(nodeMgr)
+Neo4jBuilder::Neo4jBuilder(const std::string username, const std::string password) : 
+    _username(std::move(username)), _password(std::move(password))
 {
     neo4j_client_init();
 
@@ -125,16 +126,17 @@ void Neo4jBuilder::persistEdgeBatch(EdgeSpanType edges) {
     neo4j_close(threadConnection);
 }
 
-bool Neo4jBuilder::doInitialization(llvm::Module&) {
-    if (!hasConnection()) return false;
+void Neo4jBuilder::persist(NodeManager &nodeMgr, SubgraphManager &subgraphMgr) {
+    if (!hasConnection()) return;
     clear();
+    llvm::errs() << "hello\n";
 
     Neo4jThreadPool pool;
 
     /*
      * Nodes
     */
-    const std::vector<const GraphNode*>& nodes = _nodeMgr.getAllNodes();
+    const std::vector<const GraphNode*>& nodes = nodeMgr.getAllNodes();
 
     size_t numBatches = (nodes.size() + _batchSize - 1) / _batchSize;
     for (size_t batch = 0; batch < numBatches; batch++) {
@@ -161,17 +163,21 @@ bool Neo4jBuilder::doInitialization(llvm::Module&) {
             // ..and the NM (and by extension, nodes) is still alive.
             edges.push_back(&edge);
 
+    auto subgraphEdges = subgraphMgr.getAllEdgesOfType(SubgraphType::CONTROL_FLOW);
+    edges.insert(edges.end(), subgraphEdges.begin(), subgraphEdges.end());
+
     size_t numEdgeBatches = (edges.size() + _batchSize - 1) / _batchSize;
+    llvm::errs() << numEdgeBatches << "\n";
     for (size_t batch = 0; batch < numEdgeBatches; batch++) {
         size_t start = batch * _batchSize;
         size_t end = std::min(start + _batchSize, edges.size());
 
         EdgeSpanType edgeBatch(edges.begin() + start, edges.begin() + end);
+        llvm::errs() << edgeBatch.size() << "\n";
         pool.enqueue([this, edgeBatch]{ persistEdgeBatch(edgeBatch); });
     }
 
     pool.wait();
-    return false;
 }
 
 /*
@@ -227,7 +233,3 @@ inline std::string Neo4jBuilder::parseKey(std::string_view key) {
         [](unsigned char c){ return std::isalnum(c) || c == '_'; });
     return parsedKey;
 }
-
-
-char Neo4jBuilder::ID = 0;
-static llvm::RegisterPass<Neo4jBuilder> X("neo4j", "Neo4jBuilder", true, true);

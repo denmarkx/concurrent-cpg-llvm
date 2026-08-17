@@ -1,6 +1,7 @@
 #include "ControlFlowGraph.h"
 #include "graph/base/GraphEdge.h"
 #include "graph/base/GraphInfo.h"
+#include "parsing/GraphParserPass.h"
 
 bool ControlFlowGraph::runOnModule(llvm::Module&) {
     for (const FunctionNode *node :  _nodeMgr.getAllNodesOfType<FunctionNode>())
@@ -34,6 +35,11 @@ void ControlFlowGraph::addEdge(const GraphNode &start, const GraphNode &end, CFG
     };
 
     insertEdge(edge);
+}
+
+void ControlFlowGraph::getAnalysisUsage(llvm::AnalysisUsage &AU) const {
+    AU.addRequired<GraphParserPass>();
+    AU.setPreservesAll();
 }
 
 static llvm::RegisterPass<ControlFlowGraph> X("cfg", "ControlFlowGraph", true, true);

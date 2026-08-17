@@ -6,13 +6,17 @@
 #include "graph/nodes/FunctionNode.h"
 #include "graph/base/NodeManager.h"
 #include "subgraph/Subgraph.h"
+#include "subgraph/SubgraphManager.h"
 
 #include <vector>
 
 class ControlFlowGraph : public Subgraph {
 public:
-    ControlFlowGraph(NodeManager &nodeMgr) : Subgraph(nodeMgr) {}
+    ControlFlowGraph(NodeManager &nodeMgr, SubgraphManager &subgraphMgr) 
+        : Subgraph(nodeMgr, subgraphMgr, SubgraphType::CONTROL_FLOW) {}
+
     bool runOnModule(llvm::Module&) override;
+    void getAnalysisUsage(llvm::AnalysisUsage&) const override;
 
 private:
     void addEdge(const GraphNode&, const GraphNode&, CFGEdgeProperty property=CFG_DEFAULT);
