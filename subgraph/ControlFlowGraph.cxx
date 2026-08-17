@@ -50,7 +50,6 @@ void ControlFlowGraph::visitBlock(const BasicBlockNode &block) {
  *   <Invoke> -(CFG UNWIND)-> <unwind block>
  *   <Conditional Br> -(CFG COND_TRUE)-> <true path>
  *   <Conditional Br> -(CFG COND_FALSE)-> <false path>
- *   <Phi> -(CFG PHI_CANDIDATE)-> <candidate block> (???)
  *
  * In the event that the previous instruction was a call/invoke,
  * the current instruction is replaced as that function's terminator.
