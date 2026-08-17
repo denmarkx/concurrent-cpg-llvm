@@ -157,6 +157,7 @@ enum CFGEdgeProperty {
     CFG_CALL,
     CFG_UNWIND,
     CFG_TERMINATOR,
+    CFG_SWITCH,
 };
 
 constexpr std::string_view edge_type_string(EdgeType type) {
@@ -235,6 +236,7 @@ constexpr std::string_view cfg_property_string(CFGEdgeProperty type) {
         case CFGEdgeProperty::CFG_UNWIND: return "unwind";
         case CFGEdgeProperty::CFG_CALL: return "call";
         case CFGEdgeProperty::CFG_TERMINATOR: return "terminator";
+        case CFGEdgeProperty::CFG_SWITCH: return "switch";
         default: return "Unknown";
     }
 };

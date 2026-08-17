@@ -6,6 +6,7 @@
 #include "graph/nodes/CallBaseNode.h"
 #include "graph/nodes/FunctionNode.h"
 #include "graph/nodes/InvokeNode.h"
+#include "graph/nodes/SwitchNode.h"
 #include "parsing/GraphParserPass.h"
 
 bool ControlFlowGraph::runOnModule(llvm::Module&) {
@@ -50,6 +51,7 @@ void ControlFlowGraph::visitBlock(const BasicBlockNode &block) {
  *   <Invoke> -(CFG UNWIND)-> <unwind block>
  *   <Conditional Br> -(CFG COND_TRUE)-> <true path>
  *   <Conditional Br> -(CFG COND_FALSE)-> <false path>
+ *   <Switch> -(CFG SWITCH)-> <successor>
  *
  * In the event that the previous instruction was a call/invoke,
  * the current instruction is replaced as that function's terminator.
@@ -84,6 +86,14 @@ void ControlFlowGraph::visitInstruction(const GraphNode *previous, const GraphNo
             } else
                 addEdge(node, *successors[0], CFGEdgeProperty::CFG_DEFAULT);
             break;
+        }
+
+        // <Switch> -(CFG SWITCH)-> <successor>
+        case NodeType::SWITCH: {
+            const SwitchNode *switchNode = dynamic_cast<const SwitchNode*>(&node);
+            for (const auto &successor: switchNode->getSuccessors()) {
+                addEdge(node, *successor, CFGEdgeProperty::CFG_SWITCH);
+            }
         }
 
         default: break;
