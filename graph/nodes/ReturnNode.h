@@ -12,4 +12,6 @@ public:
         if (inst->getReturnValue()) // non-void
             addEdge(inst->getReturnValue(), EdgeType::RETURN_VALUE);
     }
+    
+    bool isTerminator() const { return true; }
 };

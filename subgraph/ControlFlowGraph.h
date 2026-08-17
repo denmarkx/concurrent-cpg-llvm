@@ -23,4 +23,5 @@ private:
 
     void visitFunction(const FunctionNode&);
     void visitBlock(const BasicBlockNode&);
+    void visitInstruction(const GraphNode*, const GraphNode&);
 };

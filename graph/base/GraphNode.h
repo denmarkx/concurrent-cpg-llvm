@@ -28,6 +28,7 @@ public:
     );
     virtual ~GraphNode() = default;
     virtual void postInit(const llvm::Value*) {};
+    virtual bool isTerminator() const { return false; }
 
     void setNameAsDump();
     const std::string& getName() const;

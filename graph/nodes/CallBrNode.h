@@ -7,6 +7,6 @@
 class CallBrNode : public CallBaseNode {
 public:
     CallBrNode(const llvm::CallBrInst *inst, NodeManager *nodeMgr) :
-        CallBaseNode(inst, nodeMgr, {"Call"}) {
+        CallBaseNode(inst, nodeMgr, NodeType::UNKNOWN_NODE, {"Call"}) {
     }
 };

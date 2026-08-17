@@ -11,14 +11,15 @@
 
 class CallBaseNode : public GraphNode {
 public:
-    CallBaseNode(const llvm::CallBase *inst, NodeManager *nodeMgr, std::vector<std::string_view> labels) :
-        GraphNode(inst, nodeMgr, NodeType::CALL, inst->getCalledOperand()->getName().str(), labels) {
+    CallBaseNode(const llvm::CallBase *inst, NodeManager *nodeMgr, NodeType type, std::vector<std::string_view> labels) :
+        GraphNode(inst, nodeMgr, type, inst->getCalledOperand()->getName().str(), labels) {
 
         const llvm::Value *calleeValue = inst->getCalledOperand()->stripPointerCastsAndAliases();
         const llvm::Function *callee = dyn_cast<llvm::Function>(calleeValue);
 
         // CallBase -> CALLS -> Function
-        addEdge(nodeMgr->getOrCreateNode(callee ? callee : calleeValue), EdgeType::CALLS);
+        _calleeNode = &nodeMgr->getOrCreateNode(callee ? callee : calleeValue);
+        addEdge(*_calleeNode, EdgeType::CALLS);
 
         // Arguments:
         _arguments.reserve(inst->arg_size());
@@ -39,6 +40,11 @@ public:
 
     virtual ~CallBaseNode() = default;
 
+    const GraphNode* getCalleeNode() const { return _calleeNode; }
+
 protected:
     std::vector<GraphNode*> _arguments;
+
+private:
+    const GraphNode *_calleeNode = nullptr;
 };

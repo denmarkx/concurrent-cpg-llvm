@@ -16,6 +16,8 @@ public:
         return _successor;
     }
 
+    bool isTerminator() const { return true; }
+
 private:
     GraphNode* _successor;
 };

@@ -24,7 +24,7 @@ public:
 
     bool isConditional() const { return _inst->isConditional(); }
     bool isUnconditional() const { return _inst->isUnconditional(); }
-    llvm::SmallVector<BasicBlockNode*, 2>& getSuccessors() { return _successors; }
+    const llvm::SmallVector<BasicBlockNode*, 2>& getSuccessors() const { return _successors; }
 
 private:
     const llvm::BranchInst *_inst = nullptr;

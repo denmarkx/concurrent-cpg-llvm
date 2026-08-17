@@ -8,7 +8,7 @@
 class InvokeNode : public CallBaseNode {
 public:
     InvokeNode(const llvm::InvokeInst *inst, NodeManager *nodeMgr) : _inst(inst),
-        CallBaseNode(inst, nodeMgr, {"Call", "Invoke"}) {
+        CallBaseNode(inst, nodeMgr, NodeType::INVOKE, {"Call", "Invoke"}) {
     }
 
     const BasicBlockNode& getUnwindNode() const {

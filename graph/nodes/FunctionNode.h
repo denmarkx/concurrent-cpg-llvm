@@ -109,8 +109,24 @@ public:
         return _blocks;
     }
 
+    /*
+     * Tracks a terminator node for this function.
+    */
+    void insertTerminator(const GraphNode *node) {
+        assert(node->isTerminator() && "insertTerminator: node is not a terminator.");
+        _terminators.push_back(node);
+    }
+
+    /*
+     * Returns all possible terminators for this function.
+    */
+    const std::vector<const GraphNode*>& getTerminatorNodes() const {
+        return _terminators;
+    }
+
 private:
     std::vector<const ParameterNode*> _parameters;
     std::vector<const BasicBlockNode*> _blocks;
+    std::vector<const GraphNode*> _terminators;
     const ReturnNode* _return = nullptr;
 };

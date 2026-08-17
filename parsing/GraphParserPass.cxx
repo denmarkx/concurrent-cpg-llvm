@@ -30,9 +30,14 @@ bool GraphParserPass::runOnModule(llvm::Module &module) {
                 GraphNode *node = _nodeMgr.handleInstruction(instruction);
                 if (!node) continue;
 
+                blockNode.insertInstruction(node);
+
                 if (node->getNodeType() == NodeType::RETURN) {
                     funcNode.setReturn(dynamic_cast<ReturnNode*>(node));
                 }
+
+                if (node->isTerminator())
+                    funcNode.insertTerminator(node);
             }
         }
 

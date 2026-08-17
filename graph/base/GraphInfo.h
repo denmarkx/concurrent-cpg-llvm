@@ -29,6 +29,7 @@ enum NodeType {
     SWITCH,
     SWITCH_CASE,
     CALL,
+    INVOKE,
     PHI,
     CAST,
     CMP,
@@ -151,6 +152,11 @@ enum EdgeProperty {
 
 enum CFGEdgeProperty {
     CFG_DEFAULT,
+    CFG_TRUE_PATH,
+    CFG_FALSE_PATH,
+    CFG_CALL,
+    CFG_UNWIND,
+    CFG_TERMINATOR,
 };
 
 constexpr std::string_view edge_type_string(EdgeType type) {
@@ -224,6 +230,11 @@ constexpr std::string_view edge_property_string(EdgeProperty prop) {
 constexpr std::string_view cfg_property_string(CFGEdgeProperty type) {
     switch(type) {
         case CFGEdgeProperty::CFG_DEFAULT: return "default";
+        case CFGEdgeProperty::CFG_TRUE_PATH: return "true_path";
+        case CFGEdgeProperty::CFG_FALSE_PATH: return "false_path";
+        case CFGEdgeProperty::CFG_UNWIND: return "unwind";
+        case CFGEdgeProperty::CFG_CALL: return "call";
+        case CFGEdgeProperty::CFG_TERMINATOR: return "terminator";
         default: return "Unknown";
     }
 };
