@@ -25,14 +25,15 @@ void ControlFlowGraph::visitBlock(const BasicBlockNode &block) {
 }
 
 void ControlFlowGraph::addEdge(const GraphNode &start, const GraphNode &end, CFGEdgeProperty property) {
-    _edges.push_back(
-        GraphEdge {
-            start.getID(),
-            end.getID(),
-            EdgeType::CFG, 
-            {{ EdgeProperty::CFG_TYPE, cfg_property_string(property)}}
-        }
-    );
+    // TODO: I don't really think we need to do new for edges.
+    const GraphEdge *edge = new GraphEdge {
+        start.getID(),
+        end.getID(),
+        EdgeType::CFG, 
+        {{ EdgeProperty::CFG_TYPE, cfg_property_string(property)}}
+    };
+
+    insertEdge(edge);
 }
 
 static llvm::RegisterPass<ControlFlowGraph> X("cfg", "ControlFlowGraph", true, true);

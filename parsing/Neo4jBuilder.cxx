@@ -3,6 +3,7 @@
 #include "parsing/Neo4jThreadPool.h"
 #include "graph/base/GraphEdge.h"
 #include "graph/base/GraphNode.h"
+#include "llvm/Pass.h"
 
 #include <algorithm>
 #include <iostream>
@@ -10,8 +11,8 @@
 #include <vector>
 #include <span>
 
-Neo4jBuilder::Neo4jBuilder(const std::string username, const std::string password) : 
-    _username(std::move(username)), _password(std::move(password))
+Neo4jBuilder::Neo4jBuilder(const std::string username, const std::string password, NodeManager& nodeMgr) : 
+    llvm::ImmutablePass(ID), _username(std::move(username)), _password(std::move(password)), _nodeMgr(nodeMgr)
 {
     neo4j_client_init();
 
@@ -124,8 +125,8 @@ void Neo4jBuilder::persistEdgeBatch(EdgeSpanType edges) {
     neo4j_close(threadConnection);
 }
 
-void Neo4jBuilder::persist(const NodeManager &nodeMgr) {
-    if (!hasConnection()) return;
+bool Neo4jBuilder::doInitialization(llvm::Module&) {
+    if (!hasConnection()) return false;
     clear();
 
     Neo4jThreadPool pool;
@@ -133,7 +134,7 @@ void Neo4jBuilder::persist(const NodeManager &nodeMgr) {
     /*
      * Nodes
     */
-    const std::vector<const GraphNode*>& nodes = nodeMgr.getAllNodes();
+    const std::vector<const GraphNode*>& nodes = _nodeMgr.getAllNodes();
 
     size_t numBatches = (nodes.size() + _batchSize - 1) / _batchSize;
     for (size_t batch = 0; batch < numBatches; batch++) {
@@ -170,6 +171,7 @@ void Neo4jBuilder::persist(const NodeManager &nodeMgr) {
     }
 
     pool.wait();
+    return false;
 }
 
 /*
@@ -225,3 +227,7 @@ inline std::string Neo4jBuilder::parseKey(std::string_view key) {
         [](unsigned char c){ return std::isalnum(c) || c == '_'; });
     return parsedKey;
 }
+
+
+char Neo4jBuilder::ID = 0;
+static llvm::RegisterPass<Neo4jBuilder> X("neo4j", "Neo4jBuilder", true, true);

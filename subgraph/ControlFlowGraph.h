@@ -19,7 +19,4 @@ private:
 
     void visitFunction(const FunctionNode&);
     void visitBlock(const BasicBlockNode&);
-
-private:
-    std::vector<GraphEdge> _edges;
 };

@@ -8,7 +8,6 @@
 #include "graph/base/GraphInfo.h"
 #include "graph/nodes/BasicBlockNode.h"
 #include "graph/nodes/FunctionNode.h"
-#include "parsing/Neo4jBuilder.h"
 
 bool GraphParserPass::runOnModule(llvm::Module &module) {
     for (const llvm::GlobalVariable &global : module.globals())
@@ -38,10 +37,6 @@ bool GraphParserPass::runOnModule(llvm::Module &module) {
         }
 
     }
-
-    // TODO: this technically doesnt belong here
-    Neo4jBuilder neo4jBuilder = Neo4jBuilder("neo4j", "00000000");
-    neo4jBuilder.persist(_nodeMgr);
     return false;
 }
 
