@@ -129,7 +129,6 @@ void Neo4jBuilder::persistEdgeBatch(EdgeSpanType edges) {
 void Neo4jBuilder::persist(NodeManager &nodeMgr, SubgraphManager &subgraphMgr) {
     if (!hasConnection()) return;
     clear();
-    llvm::errs() << "hello\n";
 
     Neo4jThreadPool pool;
 
