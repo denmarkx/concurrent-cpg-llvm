@@ -1,6 +1,7 @@
 #include "PrimitiveIDPass.h"
 
 #include "llvm/ADT/StringRef.h"
+#include "llvm/IR/Attributes.h"
 #include "llvm/IR/InstrTypes.h"
 #include "llvm/IR/User.h"
 #include "llvm/Support/FileSystem.h"
@@ -8,19 +9,27 @@
 #include <system_error>
 
 bool PrimitiveIDPass::runOnModule(llvm::Module &module) {
-    // Look for any instances of the operations in the LTO module.
-    for (const auto &[k, attr] : OperationLookupTable) {
-        const llvm::Function *ltoFunction = _lto.getFunction(k);
-        if (!ltoFunction) continue;
+    // Look for any direct instances of the operations in the regular module.
+    for (const auto &[k, op] : OperationLookupTable) {
+        llvm::Function *opFunc = module.getFunction(k);
+        if (!opFunc) continue;
 
-        llvm::Function *f = findNonLTOCaller(module, ltoFunction);
-        PrimitiveInfo::addOperationAttribute(f, attr);
+        PrimitiveInfo::addOperationAttribute(opFunc, op);
     }
+
+    // Look for any instances of the operations in the LTO module.
+    // for (const auto &[k, attr] : OperationLookupTable) {
+    //     const llvm::Function *ltoFunction = _lto->getFunction(k);
+    //     if (!ltoFunction) continue;
+
+    //     llvm::Function *f = findNonLTOCaller(module, ltoFunction);
+    //     PrimitiveInfo::addOperationAttribute(f, attr);
+    // }
 
     std::error_code error;
     llvm::raw_fd_ostream fs("out.ll", error, llvm::sys::fs::OpenFlags::OF_None);
     module.print(fs, nullptr);
-    return false;
+    return true;
 }
 
 llvm::Function* PrimitiveIDPass::findNonLTOCaller(llvm::Module &module, const llvm::Function *function) const {

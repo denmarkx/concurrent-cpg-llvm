@@ -14,10 +14,10 @@ int main() {
     llvm::LLVMContext ctx;
     llvm::SMDiagnostic error;
     
-    std::unique_ptr<llvm::Module> module = llvm::parseIRFile("files/thread.ll", error, ctx);
+    std::unique_ptr<llvm::Module> module = llvm::parseIRFile("files/c_thread.ll", error, ctx);
     std::unique_ptr<llvm::Module> lto = llvm::parseIRFile("files/thread_lto.ll", error, ctx);
     
-    if (!module || !lto) {
+    if (!module) {
         error.print("", llvm::errs());
         return 0;
     }
@@ -26,8 +26,8 @@ int main() {
     SubgraphManager *subgraphMgr = new SubgraphManager();
 
     llvm::legacy::PassManager PM;
-    PM.add(new PrimitiveIDPass(*lto));
-    // PM.add(new GraphParserPass(*nodeMgr));
+    PM.add(new PrimitiveIDPass(nullptr));
+    PM.add(new GraphParserPass(*nodeMgr));
     // PM.add(new ControlFlowGraph(*nodeMgr, *subgraphMgr));
     PM.run(*module);
 
