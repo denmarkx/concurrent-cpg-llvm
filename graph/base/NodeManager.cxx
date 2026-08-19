@@ -1,5 +1,6 @@
 #include "NodeManager.h"
 
+#include "graph/base/GraphInfo.h"
 #include "graph/nodes/AllocaNode.h"
 #include "graph/nodes/AtomicCMPxCHGNode.h"
 #include "graph/nodes/AtomicRMWNode.h"
@@ -29,6 +30,7 @@
 #include "graph/nodes/StoreNode.h"
 #include "graph/nodes/FenceNode.h"
 #include "graph/nodes/SwitchNode.h"
+#include "graph/nodes/ThreadCreateNode.h"
 
 #include "llvm/ADT/TypeSwitch.h"
 #include "llvm/IR/Argument.h"
@@ -121,6 +123,13 @@ GraphNode* NodeManager::handleInstruction(const llvm::Instruction &instr) {
         if (call->getIntrinsicID() == llvm::Intrinsic::dbg_declare) {
             AllocaDbgDeclare::handleIntrinsic(llvm::dyn_cast<llvm::DbgDeclareInst>(&instr), this);
             return nullptr;
+        }
+
+        if (NodeType nodeType = getConcurrencyNode(call)) {
+            switch(nodeType) {
+                case THREAD_CREATE: return createNode<ThreadCreateNode, llvm::CallBase>(instr);
+                default: break;
+            }
         }
 
         // For now, we don't handle asm.

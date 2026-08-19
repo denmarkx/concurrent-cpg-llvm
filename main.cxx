@@ -28,10 +28,10 @@ int main() {
     llvm::legacy::PassManager PM;
     PM.add(new PrimitiveIDPass(nullptr));
     PM.add(new GraphParserPass(*nodeMgr));
-    // PM.add(new ControlFlowGraph(*nodeMgr, *subgraphMgr));
+    PM.add(new ControlFlowGraph(*nodeMgr, *subgraphMgr));
     PM.run(*module);
 
     Neo4jBuilder builder = Neo4jBuilder("neo4j", "00000000");
-    // builder.persist(*nodeMgr, *subgraphMgr);
+    builder.persist(*nodeMgr, *subgraphMgr);
     return 0;
 }

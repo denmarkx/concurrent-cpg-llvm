@@ -4,7 +4,7 @@ project(CCPG)
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
 
-find_package(LLVM 17.0.6 REQUIRED CONFIG)
+find_package(LLVM 20.1.8 REQUIRED CONFIG)
 include_directories(${LLVM_INCLUDE_DIRS})
 add_definitions(${LLVM_DEFINITIONS})
 
@@ -16,6 +16,7 @@ set(SOURCES
     graph/base/NodeManager.cxx
     subgraph/ControlFlowGraph.cxx
     parsing/GraphParserPass.cxx
+    parsing/PrimitiveIDPass.cxx
     parsing/Neo4jBuilder.cxx
 )
 
