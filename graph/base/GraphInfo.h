@@ -1,6 +1,5 @@
 #pragma once
 
-#include "parsing/PrimitiveParsingInfo.h"
 #include "llvm/ADT/StringRef.h"
 #include "llvm/IR/InstrTypes.h"
 #include "llvm/IR/Metadata.h"
@@ -246,24 +245,6 @@ constexpr std::string_view cfg_property_string(CFGEdgeProperty type) {
         default: return "Unknown";
     }
 };
-
-inline const NodeType getConcurrencyNode(const llvm::CallBase *inst) {
-    // TODO: why not just remove optype and use nodetype?
-    static std::unordered_map<PrimitiveInfo::OperationType, NodeType> OLookupTable = {
-        { PrimitiveInfo::OperationType::THREAD_CREATE, NodeType::THREAD_CREATE },
-    };
-
-    if (const llvm::Function *f = inst->getCalledFunction()) {
-        if (f->hasFnAttribute("operation_type")) {
-            llvm::Attribute attr = f->getFnAttribute("operation_type");
-            std::string value = attr.getValueAsString().str();
-
-            auto type = (PrimitiveInfo::OperationType) std::stoi(value);
-            return OLookupTable.at(type);
-        }
-    }
-    return NodeType::UNKNOWN_NODE;
-}
 
 template<typename T>
 std::string getLLVMString(const T type) {

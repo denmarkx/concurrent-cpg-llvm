@@ -29,7 +29,7 @@ private:
 
     const std::unordered_map<std::string_view, Operation> OperationLookupTable = {
         {"pthread_create", Operation(
-            OperationType::THREAD_CREATE,
+            NodeType::THREAD_CREATE,
             // TODO: what if dae removes one of these?
             // ..can that happen?
             {

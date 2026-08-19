@@ -31,6 +31,7 @@
 #include "graph/nodes/FenceNode.h"
 #include "graph/nodes/SwitchNode.h"
 #include "graph/nodes/ThreadCreateNode.h"
+#include "parsing/PrimitiveParsingInfo.h"
 
 #include "llvm/ADT/TypeSwitch.h"
 #include "llvm/IR/Argument.h"
@@ -116,24 +117,27 @@ GraphNode* NodeManager::handleValue(const llvm::Value &value) {
 }
 
 GraphNode* NodeManager::handleInstruction(const llvm::Instruction &instr) {
-    // Intrinsics/ASM are called, so we handle as appropriate:
+    // Intrinsics/ASM/Concurrency operations are called, so we handle as appropriate:
     if (instr.getOpcode() == llvm::Instruction::Call || instr.getOpcode() == llvm::Instruction::Invoke) {
         const llvm::CallBase *call = llvm::dyn_cast<llvm::CallBase>(&instr);
 
+        // For now, we don't handle asm.
+        if (call->isInlineAsm()) return nullptr;
+
+        // TODO: sometime after llvm 17 this gets changed to use the new #dbg_declare records.
         if (call->getIntrinsicID() == llvm::Intrinsic::dbg_declare) {
             AllocaDbgDeclare::handleIntrinsic(llvm::dyn_cast<llvm::DbgDeclareInst>(&instr), this);
             return nullptr;
         }
 
-        if (NodeType nodeType = getConcurrencyNode(call)) {
+        // Concurrency router:
+        NodeType nodeType = PrimitiveInfo::getConcurrencyNode(call);
+        if (nodeType != NodeType::UNKNOWN_NODE) {
             switch(nodeType) {
                 case THREAD_CREATE: return createNode<ThreadCreateNode, llvm::CallBase>(instr);
                 default: break;
             }
         }
-
-        // For now, we don't handle asm.
-        if (call->isInlineAsm()) return nullptr;
     }
 
     switch(instr.getOpcode()) {
