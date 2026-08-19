@@ -1,9 +1,12 @@
 #pragma once
 
 #include "graph/base/GraphInfo.h"
+#include "graph/base/GraphNode.h"
+#include "graph/base/NodeManager.h"
 #include "llvm/IR/Attributes.h"
 #include "llvm/IR/Function.h"
 
+#include <optional>
 #include <string>
 #include <string_view>
 
@@ -69,6 +72,16 @@ namespace PrimitiveInfo {
         }
 
         return nullptr;
+    }
+
+    /*
+     * Same as getOperationArg, but returns the graph node if it exists.
+    */
+    inline std::optional<GraphNode> getOperationArgNode(const llvm::CallBase *inst, 
+            OArgumentType argType, NodeManager *nodeMgr) {
+        llvm::Value *v = getOperationArg(inst, argType);
+        if (!v) return {};
+        return nodeMgr->getOrCreateNode(v);
     }
 
 };
