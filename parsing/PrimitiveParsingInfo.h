@@ -6,7 +6,6 @@
 
 #include <string>
 #include <string_view>
-#include <unordered_map>
 
 namespace PrimitiveInfo {
     static std::string_view OFunctionAttrName = "operation_type";
@@ -42,12 +41,34 @@ namespace PrimitiveInfo {
     inline const NodeType getConcurrencyNode(const llvm::CallBase *inst) {
         if (const llvm::Function *f = inst->getCalledFunction()) {
             if (f->hasFnAttribute(OFunctionAttrName)) {
-                llvm::Attribute attr = f->getFnAttribute(OArgumentAttrName);
+                llvm::Attribute attr = f->getFnAttribute(OFunctionAttrName);
                 std::string value = attr.getValueAsString().str();
                 return (NodeType) std::stoi(value);
             }
         }
         return NodeType::UNKNOWN_NODE;
+    }
+
+    /*
+     * Given a call inst and an OArgType, return the argument.
+    */
+    inline llvm::Value* getOperationArg(const llvm::CallBase *inst, OArgumentType argType) {
+        if (!inst) return nullptr;
+
+        const llvm::Function *function = inst->getCalledFunction();
+        if (!function) return nullptr;
+
+        llvm::AttributeList attributes = function->getAttributes();
+        for (size_t i=0; i < inst->arg_size(); i++) {
+            llvm::Attribute attr = attributes.getParamAttr(i, OArgumentAttrName);
+            if (!attr.isValid()) continue;
+
+            OArgumentType type = (OArgumentType) std::stoi(attr.getValueAsString().str());
+            if (type == argType)
+                return inst->getArgOperand(i);
+        }
+
+        return nullptr;
     }
 
 };
