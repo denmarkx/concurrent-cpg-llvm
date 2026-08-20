@@ -1,0 +1,31 @@
+FILE="thread"
+
+rustc \
+  --emit=llvm-ir \
+  $FILE.rs \
+  -o $FILE.ll
+
+opt -S \
+  --passes="mem2reg,early-cse,correlated-propagation,sccp,simplifycfg,dce,adce" \
+  $FILE.ll \
+  -o $FILE.ll
+
+rustc \
+  -Clto=fat \
+  -Ccodegen-units=1 \
+  -Csave-temps \
+  $FILE.rs \
+  -o $FILE.temp
+
+rm -r $FILE.temp
+
+find . -type f -name "*after-restriction.bc" \
+  -exec llvm-dis {} -o $FILE.lto.ll \;
+
+opt -S \
+  --passes="mem2reg,early-cse,correlated-propagation,sccp,simplifycfg,dce,adce" \
+  $FILE.lto.ll \
+  -o $FILE.lto.ll
+
+find . -name "rmeta*" -exec rm -rf {} +
+find . -name "*-cgu*" -exec rm -rf {} +

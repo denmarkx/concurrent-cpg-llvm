@@ -2,7 +2,9 @@ cmake_minimum_required(VERSION 3.23)
 project(CCPG)
 
 set(CMAKE_CXX_STANDARD 20)
+set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
+set(CMAKE_EXTENSIONS OFF)
 
 find_package(LLVM 20.1.8 REQUIRED CONFIG)
 include_directories(${LLVM_INCLUDE_DIRS})
@@ -23,3 +25,11 @@ set(SOURCES
 add_executable(CCPG main.cxx ${SOURCES})
 target_link_libraries(CCPG PUBLIC ${LLVM_LIBS} neo4j-client)
 target_include_directories(CCPG PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
+
+# TODO: this is a hack for std::jthread.
+# neo4jbuilder needs to use std::thread instead.
+
+if (APPLE)
+    target_compile_options(CCPG PRIVATE -fexperimental-library)
+    target_link_options(CCPG PRIVATE -lc++)
+endif()
