@@ -23,7 +23,7 @@ find . -type f -name "*after-restriction.bc" \
   -exec llvm-dis {} -o $FILE.lto.ll \;
 
 opt -S \
-  --passes="canonicalize-aliases,constmerge,globalopt,mem2reg,early-cse,correlated-propagation,constraint-elimination,sccp,bdce,dce,adce,dse,simplifycfg" \
+  --passes="attributor,canonicalize-aliases,constmerge,globalopt,mem2reg,early-cse,correlated-propagation,constraint-elimination,sccp,bdce,dce,adce,dse,simplifycfg" \
   $FILE.lto.ll \
   -o $FILE.lto.ll
 

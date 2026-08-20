@@ -13,6 +13,19 @@
 
 using namespace PrimitiveInfo;
 
+/*
+ * CallerInfo mixes between the regular and LTO module.
+ * nonLTOFunction is the declaration present in regular module.
+ * operationCall is from LTO module, IE: pthread_create.
+ *
+ * ltoFunction is the LTO module's version of nonLTOFunction.
+*/
+struct CallerInfo {
+    const llvm::Function *nonLTOFunction;
+    const llvm::Function *ltoFunction;
+    const llvm::CallBase *operationCall;
+};
+
 class PrimitiveIDPass : public llvm::ModulePass {
 public:
     static char ID;
@@ -22,7 +35,9 @@ public:
 
 private:
     bool isDeclaration(llvm::Module&, llvm::StringRef) const;
-    llvm::Function* findNonLTOCaller(llvm::Module&, const llvm::Function*) const;
+
+    std::optional<CallerInfo> findNonLTOCaller(llvm::Module&, const llvm::Function*) const;
+    void identifyArguments(const CallerInfo, const Operation);
 
 private:
     llvm::Module *_lto;
