@@ -18,13 +18,15 @@ bool PrimitiveIDPass::runOnModule(llvm::Module &module) {
     }
 
     // Look for any instances of the operations in the LTO module.
-    // for (const auto &[k, attr] : OperationLookupTable) {
-    //     const llvm::Function *ltoFunction = _lto->getFunction(k);
-    //     if (!ltoFunction) continue;
+    for (const auto &[k, attr] : OperationLookupTable) {
+        const llvm::Function *ltoFunction = _lto->getFunction(k);
+        if (!ltoFunction) continue;
 
-    //     llvm::Function *f = findNonLTOCaller(module, ltoFunction);
+        llvm::Function *f = findNonLTOCaller(module, ltoFunction);
+        if (f)
+            llvm::errs() << "found in: " << f->getName() << "\n";
     //     PrimitiveInfo::addOperationAttribute(f, attr);
-    // }
+    }
 
     std::error_code error;
     llvm::raw_fd_ostream fs("out.ll", error, llvm::sys::fs::OpenFlags::OF_None);
