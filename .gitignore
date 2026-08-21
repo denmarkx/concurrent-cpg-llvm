@@ -4,6 +4,7 @@ build/
 files/*
 .cache/
 out.ll
+.DS_Store
 
 !files/_compile_rust.sh
 !files/*.c

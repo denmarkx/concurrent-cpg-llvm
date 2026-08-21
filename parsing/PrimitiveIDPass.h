@@ -34,10 +34,10 @@ public:
     bool runOnModule(llvm::Module&) override;
 
 private:
-    bool isDeclaration(llvm::Module&, llvm::StringRef) const;
-
     std::optional<CallerInfo> findNonLTOCaller(llvm::Module&, const llvm::Function*) const;
-    void identifyArguments(const CallerInfo, const Operation);
+    void identifyArguments(llvm::Module&, const CallerInfo, const Operation);
+    const llvm::SmallVector<const llvm::Function*, 4> findCommonFunction(llvm::Module&, const llvm::Function*) const;
+    bool isEHNBlock(const llvm::BasicBlock*) const;
 
 private:
     llvm::Module *_lto;
@@ -45,8 +45,6 @@ private:
     const std::unordered_map<std::string_view, Operation> OperationLookupTable = {
         {"pthread_create", Operation(
             NodeType::THREAD_CREATE,
-            // TODO: what if dae removes one of these?
-            // ..can that happen?
             {
                 OArgumentType::THREAD_HANDLE,
                 OArgumentType::THREAD_ATTRIBUTES,

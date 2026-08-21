@@ -3,10 +3,13 @@
 
 #include "llvm/ADT/StringRef.h"
 #include "llvm/IR/Attributes.h"
+#include "llvm/IR/Instructions.h"
 #include "llvm/IR/InstrTypes.h"
 #include "llvm/IR/User.h"
 #include "llvm/Support/FileSystem.h"
 #include "llvm/Support/raw_ostream.h"
+#include "llvm/IR/CFG.h"
+
 #include <system_error>
 #include <unordered_map>
 
@@ -26,7 +29,7 @@ bool PrimitiveIDPass::runOnModule(llvm::Module &module) {
 
         auto callInfo = findNonLTOCaller(module, ltoFunction);
         if (callInfo)
-            identifyArguments(*callInfo, operation);
+            identifyArguments(module, *callInfo, operation);
         // if (f) {
             // llvm::errs() << "found in: " << f->getName() << "\n";
             // PrimitiveInfo::addOperationAttribute(f, attr);
@@ -62,7 +65,7 @@ std::optional<CallerInfo> PrimitiveIDPass::findNonLTOCaller(llvm::Module &module
  * Given a non LTO call and the operation that is called within,
  * identify how the former's arguments make its way into the latter.
 */
-void PrimitiveIDPass::identifyArguments(const CallerInfo info, const Operation operation) {
+void PrimitiveIDPass::identifyArguments(llvm::Module& module, const CallerInfo info, const Operation operation) {
     std::unordered_map<OArgumentType, unsigned int> operationArg2ParamIndex;
 
     auto &[nonLTOF, ltoF, ltoOpCall] = info;
@@ -77,15 +80,89 @@ void PrimitiveIDPass::identifyArguments(const CallerInfo info, const Operation o
         }
 
         // ..the rest is going to require value flow and AA...
+
+        // Our operation may directly reference a function. This is only acceptable if
+        // the function is available in the non-LTO module.
+        if (const llvm::Function *f = llvm::dyn_cast<llvm::Function>(operand)) {
+            if (!module.getFunction(f->getName())) {
+                findCommonFunction(module, f);
+            }
+        }
+
     }
 }
 
 /*
- * Returns boolean indicating that the given function 
- * name is a declaration on the non-LTO module.
+ * Given the non-LTO module and an LTO function, identify a function that captures the current function's
+ * parameters, is not intrinsic, and exists in both translation units.
 */
-bool PrimitiveIDPass::isDeclaration(llvm::Module &module, llvm::StringRef name) const {
+const llvm::SmallVector<const llvm::Function*, 4> PrimitiveIDPass::findCommonFunction(
+    llvm::Module &module, const llvm::Function *f) const {
 
+    llvm::SmallVector<const llvm::Function*, 4> functions;
+
+    for (const llvm::BasicBlock &bb : *f) {
+        for (const llvm::Instruction &instr : bb) {
+            if (const llvm::CallBase *call = llvm::dyn_cast<llvm::CallBase>(&instr)) {
+                const llvm::Function *f = call->getCalledFunction();
+
+                // For regular functions, we ignore
+                //   intrinsics
+                //   functions that don't exist in both modules (or is intrinsic in non-lto)
+                //   any function with allockind
+                //   any function that does not take the cur func's param as an arg.  
+                if (const llvm::Function *f = call->getCalledFunction()) {
+                    if (f->isIntrinsic()) continue;
+                    
+                    const llvm::Function *nonLTOF = module.getFunction(f->getName());
+                    if (!nonLTOF || nonLTOF->isDeclaration()) continue;
+
+                    if (f->hasFnAttribute(llvm::Attribute::AttrKind::AllocKind)) continue;
+
+                    // TODO: args needs value flow or aa probably..
+                }
+
+                // Next, we check to see if this call instruction is in the unwind path:
+                if (isEHNBlock(call->getParent())) continue;
+
+                functions.push_back(f);
+                llvm::errs() << *call << "\n";
+            }
+        }
+    }
+
+    return functions;
+}
+
+/*
+ * Returns bool indicating that the given call instruction is either in an EH path,
+ * stems from a negative comparison branch, or is in an unreachable block.
+*/
+bool PrimitiveIDPass::isEHNBlock(const llvm::BasicBlock *block) const {
+    const llvm::Instruction *terminator = block->getTerminator();
+
+    if (block->isEHPad() || terminator->getOpcode() == llvm::Instruction::Unreachable)
+        return true;
+
+    // For our predecessors, we check to see if this is the neg cond branch
+    // or if we're in an unwind path.
+    unsigned int ehnPredecessorNum = 0;
+    for (const llvm::BasicBlock *p : llvm::predecessors(block)) {
+        const llvm::Instruction *pTerm = p->getTerminator();
+
+        if (const llvm::BranchInst *branchInst = llvm::dyn_cast<llvm::BranchInst>(pTerm)) {
+            if (branchInst->isConditional() && branchInst->getSuccessor(1) == block) {
+                ehnPredecessorNum++;
+                continue;
+            }
+        }
+
+    }
+
+    if (ehnPredecessorNum == llvm::pred_size(block)) 
+        return true;
+
+    return false;
 }
 
 char PrimitiveIDPass::ID = 0;
