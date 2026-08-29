@@ -52,5 +52,11 @@ private:
                 OArgumentType::THREAD_DATA
             }
         )},
+        {"pthread_mutex_lock", Operation(
+            NodeType::MUTEX_LOCK,
+            {
+                OArgumentType::MUTEX_HANDLE
+            }
+        )},
     };
 };

@@ -19,6 +19,7 @@ namespace PrimitiveInfo {
         THREAD_ATTRIBUTES,
         THREAD_ROUTINE,
         THREAD_DATA,
+        MUTEX_HANDLE,
     };
 
     struct Operation {

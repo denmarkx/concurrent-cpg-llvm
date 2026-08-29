@@ -1,4 +1,4 @@
-FILE="thread"
+FILE="mutex"
 
 rustc \
   --emit=llvm-ir \

@@ -49,7 +49,8 @@ enum NodeType {
     LANDING_PAD,
     CONSTANT_EXPR,
     RESUME,
-    THREAD_CREATE
+    THREAD_CREATE,
+    MUTEX_LOCK
 };
 
 enum EdgeType {
