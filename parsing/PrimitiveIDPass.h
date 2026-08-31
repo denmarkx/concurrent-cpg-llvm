@@ -21,7 +21,7 @@ using namespace PrimitiveInfo;
  * ltoFunction is the LTO module's version of nonLTOFunction.
 */
 struct CallerInfo {
-    const llvm::Function *nonLTOFunction;
+    llvm::Function *nonLTOFunction;
     const llvm::Function *ltoFunction;
     const llvm::CallBase *operationCall;
 };

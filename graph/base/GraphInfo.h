@@ -102,7 +102,10 @@ enum EdgeType {
     // Thread Create:
     THREAD_DATA,
     THREAD_HANDLE,
-    THREAD_ROUTINE
+    THREAD_ROUTINE,
+
+    // Mutex:
+    E_MUTEX_LOCK,
 };
 
 enum NodeProperty {

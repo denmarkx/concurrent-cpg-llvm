@@ -28,8 +28,11 @@ bool PrimitiveIDPass::runOnModule(llvm::Module &module) {
         if (!ltoFunction) continue;
 
         auto callInfo = findNonLTOCaller(module, ltoFunction);
-        if (callInfo)
-            identifyArguments(module, *callInfo, operation);
+        if (!callInfo) continue;
+        
+        identifyArguments(module, *callInfo, operation);
+        PrimitiveInfo::addOperationAttribute(callInfo->nonLTOFunction, operation);
+        // PrimitiveInfo::addOperationAttribute(f, attr);
         // if (f) {
             // llvm::errs() << "found in: " << f->getName() << "\n";
             // PrimitiveInfo::addOperationAttribute(f, attr);

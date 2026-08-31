@@ -20,6 +20,7 @@
 #include "graph/nodes/InvokeNode.h"
 #include "graph/nodes/LandingPadNode.h"
 #include "graph/nodes/LoadNode.h"
+#include "graph/nodes/MutexLockNode.h"
 #include "graph/nodes/NullNode.h"
 #include "graph/nodes/ParameterNode.h"
 #include "graph/nodes/FunctionNode.h"
@@ -135,6 +136,7 @@ GraphNode* NodeManager::handleInstruction(const llvm::Instruction &instr) {
         if (nodeType != NodeType::UNKNOWN_NODE) {
             switch(nodeType) {
                 case THREAD_CREATE: return createNode<ThreadCreateNode, llvm::CallBase>(instr);
+                case MUTEX_LOCK: return createNode<MutexLockNode, llvm::CallBase>(instr);
                 default: break;
             }
         }
