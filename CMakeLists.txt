@@ -18,8 +18,9 @@ set(SOURCES
     graph/base/NodeManager.cxx
     subgraph/ControlFlowGraph.cxx
     parsing/GraphParserPass.cxx
-    parsing/PrimitiveIDPass.cxx
     parsing/Neo4jBuilder.cxx
+    parsing/OperationParserPass.cxx
+    parsing/OperationParserPass.h
 )
 
 add_executable(CCPG main.cxx ${SOURCES})

@@ -1,6 +1,5 @@
 #include "parsing/GraphParserPass.h"
 #include "parsing/Neo4jBuilder.h"
-#include "parsing/PrimitiveIDPass.h"
 #include "subgraph/ControlFlowGraph.h"
 #include "graph/base/NodeManager.h"
 #include "subgraph/SubgraphManager.h"
@@ -10,13 +9,14 @@
 #include "llvm/IR/LLVMContext.h"
 #include <memory>
 
+#include "parsing/OperationParserPass.h"
+
 int main() {
     llvm::LLVMContext ctx;
     llvm::SMDiagnostic error;
     
-    std::unique_ptr<llvm::Module> module = llvm::parseIRFile("files/mutex.ll", error, ctx);
-    std::unique_ptr<llvm::Module> lto = llvm::parseIRFile("files/mutex.lto.ll", error, ctx);
-    
+    std::unique_ptr<llvm::Module> module = llvm::parseIRFile("../files/thread.ll", error, ctx);
+
     if (!module) {
         error.print("", llvm::errs());
         return 0;
@@ -26,9 +26,9 @@ int main() {
     SubgraphManager *subgraphMgr = new SubgraphManager();
 
     llvm::legacy::PassManager PM;
-    PM.add(new PrimitiveIDPass(lto.get()));
-    PM.add(new GraphParserPass(*nodeMgr));
-    PM.add(new ControlFlowGraph(*nodeMgr, *subgraphMgr));
+    PM.add(new OperationParserPass(*nodeMgr));
+    // PM.add(new GraphParserPass(*nodeMgr));
+    // PM.add(new ControlFlowGraph(*nodeMgr, *subgraphMgr));
     PM.run(*module);
 
     Neo4jBuilder builder = Neo4jBuilder("neo4j", "00000000");
