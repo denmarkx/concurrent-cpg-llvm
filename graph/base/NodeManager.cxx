@@ -32,7 +32,8 @@
 #include "graph/nodes/FenceNode.h"
 #include "graph/nodes/SwitchNode.h"
 #include "graph/nodes/ThreadCreateNode.h"
-#include "parsing/PrimitiveParsingInfo.h"
+#include "parsing/OperationParserPass.h"
+// #include "parsing/PrimitiveParsingInfo.h"
 
 #include "llvm/ADT/TypeSwitch.h"
 #include "llvm/IR/Argument.h"
@@ -131,14 +132,16 @@ GraphNode* NodeManager::handleInstruction(const llvm::Instruction &instr) {
             return nullptr;
         }
 
-        // Concurrency router:
-        NodeType nodeType = PrimitiveInfo::getConcurrencyNode(call);
-        if (nodeType != NodeType::UNKNOWN_NODE) {
-            switch(nodeType) {
-                case THREAD_CREATE: return createNode<ThreadCreateNode, llvm::CallBase>(instr);
-                case MUTEX_LOCK: return createNode<MutexLockNode, llvm::CallBase>(instr);
-                default: break;
+        // Operation router:
+        if (auto it = _instr2Op.find(&instr); it != _instr2Op.end()) {
+            GraphNode *node = nullptr;
+            switch (it->second.kind) {
+                case THREAD_SPAWN: 
+                    node = createNode<ThreadCreateNode, llvm::CallBase>(instr);
+                    break;
             }
+            node->handleOperation(it->second);
+            return node;
         }
     }
 
