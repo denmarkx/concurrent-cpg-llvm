@@ -26,8 +26,7 @@ int main() {
     SubgraphManager *subgraphMgr = new SubgraphManager();
 
     llvm::legacy::PassManager PM;
-    PM.add(new OperationParserPass(*nodeMgr));
-    PM.add(new GraphParserPass(*nodeMgr));
+    // PM.add(new GraphParserPass(*nodeMgr));
     // PM.add(new ControlFlowGraph(*nodeMgr, *subgraphMgr));
     PM.run(*module);
 
