@@ -43,6 +43,7 @@
 #include "NodeFactory.h"
 #include "NodeMap.h"
 #include "PtsSet.h"
+#include "program/OperationSummary.h"
 
 #include "llvm/ADT/DenseMap.h"
 #include "llvm/ADT/SetVector.h"
@@ -52,8 +53,7 @@
 #include <optional>
 #include <vector>
 
-struct Primitive;
-class Primitives;
+struct Operation;
 struct ArgRef;
 
 typedef std::vector<const llvm::Value *> PtsSetType;
@@ -67,7 +67,7 @@ private:
   // identified by the program.
   std::vector<AndersConstraint> constraints;
 
-  const Primitives *_primitives = nullptr;
+  const OperationIndex *_primitives = nullptr;
 
   struct DeferredCall {
     enum Kind { Indirect, Escaped, Spawn, Memcpy } kind;
@@ -157,12 +157,12 @@ private:
 
 public:
   Andersen(const llvm::Module &, bool solveConstraints=true);
-  Andersen(const llvm::Module &, const Primitives *primitives, bool solveConstraints = true);
+  Andersen(const llvm::Module &, const OperationIndex *primitives, bool solveConstraints = true);
   bool runOnModule(const llvm::Module &M, bool solveConstraints=true);
 
   struct SpawnSite {
     const llvm::CallBase *cs;
-    const Primitive *prim;
+    const Operation *prim;
     NodeIndex data;
     llvm::SmallVector<const llvm::Function *, 2> routines;
   };

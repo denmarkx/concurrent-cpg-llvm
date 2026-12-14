@@ -229,7 +229,32 @@ bool Andersen::addConstraintForExternalLibrary(const CallBase *cs, const Functio
 }
 
 bool Andersen::addConstraintForPrimitive(const CallBase *cs, const Function *f) {
-  return false; // TODO for when i finish opsum
+  if (!_primitives) return false;
+
+  const Operation *p = _primitives->lookup(*f);
+  if (!p) return false;
+
+  // TODO: wrapper promo
+  // const Operation *v = _primitives->lookup(*cs->getFunction());
+  // if (v) return true;
+
+  switch(p->event) {
+    case Event::THREAD_SPAWN: {
+      unsigned int idx = spawnSites.size();
+      NodeIndex data = (*p)[Role::DATA] ? argumentNode(cs, *(*p)[Role::DATA]) : AndersNodeFactory::InvalidIndex;
+      spawnSites.push_back({cs, p, data, {}});
+
+      if ((*p)[Role::ENTRY]) {
+        NodeIndex entry = argumentNode(cs, *(*p)[Role::ENTRY]);
+        if (entry != AndersNodeFactory::InvalidIndex)
+          addDeferredCall(entry, {DeferredCall::Spawn, cs, idx});
+      }
+      return true;
+      break;
+    }
+    default:
+      return true;
+  }
 }
 
 void Andersen::bindSpawnRoutine(unsigned idx, const Function *routine) {
