@@ -58,6 +58,8 @@ public:
     void run();
 
     const CallGraph &getCallGraph() const;
+    llvm::SmallVector<uint32_t, 2> getThreadsExecuting(uint32_t instrId) const;
+
 
 private:
     llvm::SmallVector<uint32_t, 2> routines(const SpawnInfo &sp);

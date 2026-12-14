@@ -1,6 +1,7 @@
 #include "analysis/ThreadResolver.h"
 #include "andersen/PointsToAnalysis.h"
 #include "llvm/ADT/BitVector.h"
+#include "llvm/ADT/SmallVector.h"
 #include <deque>
 
 ThreadResolver::ThreadResolver(const ProgramAnalysis &P, PointsToAnalysis &PTA, const OperationIndex &S) :
@@ -94,4 +95,15 @@ Thread ThreadResolver::makeChild(uint32_t parent, uint32_t site, uint32_t routin
 
     t.exec.assign(_p.getFunctions().size(), Count::Zero);
     return t;
+}
+
+llvm::SmallVector<uint32_t, 2> ThreadResolver::getThreadsExecuting(uint32_t instrId) const {
+    llvm::SmallVector<uint32_t, 2> retval;
+
+    for (const Thread &t : _threads) {
+        if (t.exec[_p.getFunctionByInstrId(instrId)] != Count::Zero)
+            retval.push_back(t.id);
+    }
+
+    return retval;
 }

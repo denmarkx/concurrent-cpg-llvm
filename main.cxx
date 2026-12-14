@@ -1,3 +1,4 @@
+#include "analysis/MemoryModel.h"
 #include "analysis/ThreadResolver.h"
 #include "andersen/PointsToAnalysis.h"
 #include "parsing/GraphParserPass.h"
@@ -58,6 +59,9 @@ int main() {
 
     ThreadResolver res(analysis, _pts, index);
     res.run();
+
+    MemoryModel memory(analysis, _pts, res, index);
+    memory.run();
 
     // Neo4jBuilder builder = Neo4jBuilder("neo4j", "00000000");
     // builder.persist(*nodeMgr, *subgraphMgr);

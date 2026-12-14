@@ -54,3 +54,7 @@ const std::vector<FunctionInfo>& ProgramAnalysis::getFunctions() const {
 uint32_t ProgramAnalysis::getFunctionByInstrId(uint32_t instrId) const {
     return _functionOf[instrId];
 }
+
+const std::vector<const llvm::Instruction*>& ProgramAnalysis::getInstructions() const {
+    return _instrs;
+}

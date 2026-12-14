@@ -29,6 +29,7 @@ public:
     uint32_t getFunctionByInstrId(uint32_t instrId) const;
 
     const std::vector<FunctionInfo>& getFunctions() const;
+    const std::vector<const llvm::Instruction*>& getInstructions() const;
 
 public:
     const llvm::Module *m;
