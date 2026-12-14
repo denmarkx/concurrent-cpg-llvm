@@ -1,3 +1,4 @@
+#include "analysis/ThreadResolver.h"
 #include "andersen/PointsToAnalysis.h"
 #include "parsing/GraphParserPass.h"
 #include "parsing/Neo4jBuilder.h"
@@ -54,6 +55,9 @@ int main() {
         llvm::errs() << "data = " << s.data << "\n";
         llvm::errs() << "routines = " << s.routines[0]->getName() << "\n";
     }
+
+    ThreadResolver res(analysis, _pts, index);
+    res.run();
 
     // Neo4jBuilder builder = Neo4jBuilder("neo4j", "00000000");
     // builder.persist(*nodeMgr, *subgraphMgr);

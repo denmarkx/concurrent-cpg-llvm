@@ -1,0 +1,97 @@
+#include "analysis/ThreadResolver.h"
+#include "andersen/PointsToAnalysis.h"
+#include "llvm/ADT/BitVector.h"
+#include <deque>
+
+ThreadResolver::ThreadResolver(const ProgramAnalysis &P, PointsToAnalysis &PTA, const OperationIndex &S) :
+    _p(P), _pta(PTA), _s(S) {}
+
+void ThreadResolver::run() {
+    buildCallGraph();
+    discover();
+}
+
+void ThreadResolver::buildCallGraph() {
+    _callGraph = CallGraph(_p.getFunctions().size());
+
+    for (const auto &[site, targets] : _pta.callTgts) {
+        llvm::errs() << "tgt\n";
+        for (const llvm::Function *f : targets) {
+            llvm::errs() << "bcg: f = " << f->getName() << "\n";
+            if (f->isDeclaration()) 
+                continue;
+
+            llvm::errs() << "addedge\n";
+            _callGraph.addEdge(_p.getFunctionByInstrId(site), _p.getFuncId(f), site, _s.lookup(*f) != nullptr);
+        }
+        _callGraph.finish();
+    }
+}
+
+void ThreadResolver::discover() {
+    // TODO: main thread
+    Thread main{};
+    const llvm::Function *f = _p.m->getFunction("main");
+    main.entries.push_back(_p.getFuncId(f));
+    llvm::errs() << "main entries = " << _p.getFuncId(f) << "\n";
+    main.exec.assign(_p.getFunctions().size(), Count::Zero);
+    _threads.push_back(main);
+
+    std::deque<uint32_t> work{0};
+
+    while (!work.empty()) {
+        uint32_t tId = work.front();
+        work.pop_front();
+
+        llvm::errs() << "current tid: " << tId << "\n";
+        llvm::errs() << "_threads[tId].entries size = " << _threads[tId].entries.size() << "\n";
+        llvm::BitVector runs = _callGraph.closure(_threads[tId].entries);
+        llvm::errs() << "after runs\n";
+        for (uint32_t k=0; k < _pta.spawns.size(); k++) {
+            const SpawnInfo &sp = _pta.spawns[k];
+            llvm::errs() << sp.site << "\n";
+            if (!runs.test(_p.getFunctionByInstrId(sp.site)))
+                continue;
+
+            for (uint32_t r : routines(sp)) {
+                auto [it, fresh] = _byKey.try_emplace(ThreadKey{sp.site, r, tId});
+                if (!fresh)
+                    continue;
+
+                _threads.push_back(makeChild(tId, sp.site, r, k));
+                _childrenAt[sp.site].push_back(it->second);
+                work.push_back(it->second);
+            }
+        }
+    }
+}
+
+llvm::SmallVector<uint32_t, 2> ThreadResolver::routines(const SpawnInfo &sp) {
+    llvm::SmallVector<uint32_t, 2> out;
+    for (const llvm::Function *f : sp.routines)
+        if (!f->isDeclaration())
+            out.push_back(_p.getFuncId(f));
+
+        if (!out.empty())
+            return out;
+
+        for (const llvm::Function *f : _pta.escaped)
+            if (!f->isDeclaration() && f->arg_size() <= 1)
+                out.push_back(_p.getFuncId(f));
+      return out;
+}
+
+Thread ThreadResolver::makeChild(uint32_t parent, uint32_t site, uint32_t routine, uint32_t k) {
+    llvm::errs() << "new thread!!!! pnt = " << parent << "\n site = " << site << "\n routine = " << routine << "\n\n";
+    Thread t{
+        uint32_t(_threads.size()), 
+        site,
+        parent,
+        Count::One,
+        {},
+        {routine}
+    };
+
+    t.exec.assign(_p.getFunctions().size(), Count::Zero);
+    return t;
+}

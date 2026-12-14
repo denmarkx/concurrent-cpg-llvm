@@ -1,0 +1,80 @@
+#pragma once
+
+#include "program/ProgramAnalysis.h"
+#include "program/OperationSummary.h"
+#include "program/CallGraph.h"
+#include "andersen/PointsToAnalysis.h"
+
+#include <vector>
+
+enum Count : uint8_t {
+    Zero,
+    One,
+    W,
+};
+
+struct ThreadKey {
+    uint32_t site;
+    uint32_t routine;
+    uint32_t parent;
+};
+
+namespace llvm {
+    template <> struct DenseMapInfo<ThreadKey> {
+        static ThreadKey getEmptyKey() {
+            return ThreadKey{ ~0u, ~0u, ~0u };
+        }
+
+        static ThreadKey getTombstoneKey() {
+            return ThreadKey{ ~0u, ~0u, ~0u };
+        }
+
+        static unsigned getHashValue(const ThreadKey &k) {
+            return llvm::hash_combine(k.site, k.routine, k.parent);
+        }
+
+        static bool isEqual(const ThreadKey &lhs, const ThreadKey &rhs) {
+            return lhs.site == rhs.site && lhs.routine == rhs.routine && lhs.parent == rhs.parent;
+        }
+    };
+}
+
+struct Thread {
+    uint32_t id;
+    uint32_t site;
+    uint32_t parent;
+
+    // m and exec are currently an attempt at an over approximation of thread multiplicity.
+    // ..but i have another alternative if this yields too many fps.
+    Count m;
+    std::vector<Count> exec;
+    std::vector<uint32_t> entries;
+};
+
+class ThreadResolver {
+public:
+    ThreadResolver(const ProgramAnalysis &P, PointsToAnalysis &PTA, const OperationIndex &S);
+    
+    void run();
+
+    const CallGraph &getCallGraph() const;
+
+private:
+    llvm::SmallVector<uint32_t, 2> routines(const SpawnInfo &sp);
+
+    Thread makeChild(uint32_t parent, uint32_t site, uint32_t routine, uint32_t k);
+
+    void buildCallGraph();
+    void discover();
+
+private:
+    const ProgramAnalysis &_p;
+    const PointsToAnalysis &_pta;
+    const OperationIndex &_s;
+
+    CallGraph _callGraph{0};
+
+    llvm::DenseMap<uint32_t, llvm::SmallVector<uint32_t, 2>> _childrenAt;
+    llvm::DenseMap<ThreadKey, uint32_t> _byKey;
+    std::vector<Thread> _threads;
+};
