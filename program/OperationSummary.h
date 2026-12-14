@@ -2,6 +2,7 @@
 
 #include "llvm/ADT/StringMap.h"
 #include "llvm/IR/Function.h"
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -13,6 +14,11 @@ enum Event : uint8_t {
 struct Operation {
     std::string symbol;
     Event event = Event::NONE;
+};
+
+struct ArgRef {
+    uint8_t index;
+    std::optional<uint32_t> deref;
 };
 
 class OperationIndex {

@@ -1,0 +1,141 @@
+#include "Andersen.h"
+
+#include <llvm/Support/raw_ostream.h>
+
+static bool DumpDebugInfo = false;
+static bool DumpConstraintInfo = 1;
+static bool DumpResultInfo = 1;
+static bool SilenceEmptyPtsSetInfo = true;
+
+void Andersen::runConstraintSolver() {
+  if (DumpDebugInfo)
+    dumpConstraintsPlainVanilla();
+
+  if (DumpConstraintInfo)
+    dumpConstraints();
+
+  solveConstraints();
+}
+
+void Andersen::dump() const {
+  if (DumpDebugInfo) {
+    errs() << "\n";
+    dumpPtsGraphPlainVanilla();
+  }
+
+  if (DumpResultInfo) {
+    nodeFactory.dumpNodeInfo();
+    errs() << "\n";
+    dumpPtsGraphPlainVanilla();
+  }
+}
+
+bool Andersen::runOnModule(const Module &M, bool solveCnstrs) {
+  collectConstraints(M);
+
+  if (solveCnstrs)
+    runConstraintSolver();
+
+  dump();
+  return false;
+}
+
+void Andersen::printPointsToSet(const llvm::Value *value) {
+    PtsSetType ptsSet;
+
+    getPointsToSet(value, ptsSet);
+
+    if (SilenceEmptyPtsSetInfo && ptsSet.empty()) return;
+
+    errs() << "========================= Points To Set ==============================\n";
+
+    errs() << "    Value: ";
+    if (isa<Function>(value))
+        errs() << " [F] " << value->getName() << "\n";
+    else
+        errs() << *value << "\n";
+
+    errs() << "    Set:\n";
+    if (ptsSet.empty()) {
+        errs() << "        (empty)\n\n";
+        return;
+    }
+
+    for (const llvm::Value *v : ptsSet) {
+        if (isa<Function>(v))
+            errs() << "        [F] " << v->getName() << "\n";
+        else
+            errs() << "        " << *v << "\n";
+    }
+    errs() << "\n";
+}
+
+void Andersen::dumpConstraint(const AndersConstraint &item) const {
+  NodeIndex dest = item.getDest();
+  NodeIndex src = item.getSrc();
+
+  switch (item.getType()) {
+  case AndersConstraint::COPY: {
+    nodeFactory.dumpNode(dest);
+    errs() << " = ";
+    nodeFactory.dumpNode(src);
+    break;
+  }
+  case AndersConstraint::LOAD: {
+    nodeFactory.dumpNode(dest);
+    errs() << " = *";
+    nodeFactory.dumpNode(src);
+    break;
+  }
+  case AndersConstraint::STORE: {
+    errs() << "*";
+    nodeFactory.dumpNode(dest);
+    errs() << " = ";
+    nodeFactory.dumpNode(src);
+    break;
+  }
+  case AndersConstraint::ADDR_OF: {
+    nodeFactory.dumpNode(dest);
+    errs() << " = &";
+    nodeFactory.dumpNode(src);
+    break;
+  }
+  case AndersConstraint::GEP: {
+    nodeFactory.dumpNode(dest);
+    errs() << " = &";
+    nodeFactory.dumpNode(src);
+    break;
+  }
+  }
+
+  int64_t offset = item.getOffset();
+  unsigned int stride = item.getStride();
+  errs() << " | Offset: " << offset << " | Stride: " << stride << "\n";
+}
+
+void Andersen::dumpConstraints() const {
+  errs() << "\n----- Constraints -----\n";
+  for (auto const &item : constraints)
+    dumpConstraint(item);
+  errs() << "----- End of Print -----\n";
+}
+
+void Andersen::dumpConstraintsPlainVanilla() const {
+  for (auto const &item : constraints) {
+    errs() << item.getType() << " " << item.getDest() << " " << item.getSrc()
+           << " 0\n";
+  }
+}
+
+void Andersen::dumpPtsGraphPlainVanilla() const {
+  for (unsigned i = 0, e = nodeFactory.getNumNodes(); i < e; ++i) {
+    NodeIndex rep = nodeFactory.getMergeTarget(i);
+    auto ptsItr = ptsGraph.find(rep);
+    if (ptsItr != ptsGraph.end()) {
+      errs() << i << " ";
+      for (auto v : ptsItr->second)
+        errs() << v << " ";
+      errs() << "\n";
+    }
+  }
+}

@@ -16,6 +16,13 @@ set(LLVM_LINK_COMPONENTS Core Support Analysis IRReader)
 llvm_map_components_to_libnames(LLVM_LIBS ${LLVM_LINK_COMPONENTS})
 
 set(SOURCES
+    andersen/Andersen.cpp
+    andersen/AndersenInfo.cpp
+    andersen/ConstraintCollect.cpp
+    andersen/ConstraintSolving.cpp
+    andersen/ExternalLibrary.cpp
+    andersen/NodeFactory.cpp
+    andersen/NodeMap.cxx
     graph/base/GraphNode.cxx
     graph/base/NodeManager.cxx
     subgraph/ControlFlowGraph.cxx
