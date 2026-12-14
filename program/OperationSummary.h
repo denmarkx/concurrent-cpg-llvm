@@ -2,6 +2,7 @@
 
 #include "llvm/ADT/StringMap.h"
 #include "llvm/IR/Function.h"
+#include "llvm/ADT/StringSwitch.h"
 #include <array>
 #include <optional>
 #include <string>
@@ -43,6 +44,15 @@ public:
     OperationIndex(std::string);
 
     const Operation *lookup(const llvm::Function&) const;
+
+private:
+    inline std::optional<Role> role_from_str(llvm::StringRef str) {
+        return llvm::StringSwitch<std::optional<Role>>(str)
+            .Case("handle_out", Role::HANDLE_OUT)
+            .Case("entry", Role::ENTRY)
+            .Case("data", Role::DATA)
+            .Default(std::nullopt);
+    }
 
 private:
     llvm::StringMap<Operation> _operations;

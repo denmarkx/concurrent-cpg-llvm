@@ -1,6 +1,7 @@
 #include "OperationSummary.h"
 #include "llvm/IR/Function.h"
 
+#include <optional>
 #include <yaml-cpp/yaml.h>
 
 OperationIndex::OperationIndex(std::string file) {
@@ -13,9 +14,15 @@ OperationIndex::OperationIndex(std::string file) {
             static_cast<Event>(event),
         };
 
-        summary.roles[size_t(Role::HANDLE_OUT)] = {ArgRef{0, std::nullopt}};
-        summary.roles[size_t(Role::ENTRY)] = {ArgRef{2, std::nullopt}};
-        summary.roles[size_t(Role::DATA)] = {ArgRef{3, std::nullopt}};
+        // Symbol and event should always be the first two.
+        for (auto it = std::next(x.begin(), 2); it != x.end(); it++) {
+            auto role = role_from_str(it->first.as<std::string>());
+            assert(role != std::nullopt);
+
+            uint8_t idx = it->second.as<uint8_t>();
+            summary.roles[size_t(*role)] = {ArgRef{idx, std::nullopt}};
+        }
+
         _operations[summary.symbol] = summary;
     }
 }

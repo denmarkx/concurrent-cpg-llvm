@@ -1,5 +1,5 @@
 - symbol: pthread_create
   event: 1
-  handle_arg: 0
-  entry_arg: 2
-  data_arg: 3
+  handle_out: 0
+  entry: 2
+  data: 3
