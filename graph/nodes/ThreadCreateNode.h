@@ -2,7 +2,6 @@
 
 #include "graph/base/GraphInfo.h"
 #include "graph/base/GraphNode.h"
-#include "parsing/OperationParserPass.h"
 // #include "parsing/PrimitiveParsingInfo.h"
 
 #include <llvm/IR/Instructions.h>
@@ -18,13 +17,6 @@ public:
         // addOperationEdge(inst, nodeMgr, OArgumentType::THREAD_DATA, EdgeType::THREAD_DATA);
     }
 
-    void handleOperation(const Operation op) {
-        llvm::errs() << std::to_string(op.kind) << "\n";
-        llvm::errs() << std::to_string(op.kind) << "\n";
-        llvm::errs() << std::to_string(op.kind) << "\n";
-        llvm::errs() << std::to_string(op.kind) << "\n";
-        llvm::errs() << std::to_string(op.kind) << "\n";
-    }
 
 private:
     // void addOperationEdge(const llvm::CallBase *inst, NodeManager *nodeMgr,

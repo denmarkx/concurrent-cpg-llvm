@@ -2,7 +2,6 @@
 
 struct GraphNode;
 
-#include "parsing/OperationParserPass.h"
 #include "parsing/GraphParserPass.h"
 #include "graph/base/GraphInfo.h"
 
@@ -41,9 +40,9 @@ public:
             });
     }
 
-    void registerOperation(const llvm::Instruction *instr, OperationKind opType) {
-        _instr2Op.insert({instr, Operation(opType)});
-    }
+    // void registerOperation(const llvm::Instruction *instr, OperationKind opType) {
+        // _instr2Op.insert({instr, Operation(opType)});
+    // }
 
 private:
     void registerNode(const llvm::Value*, GraphNode*);
@@ -73,7 +72,7 @@ private:
     }
 
 private:
-    llvm::DenseMap<const llvm::Instruction*, Operation> _instr2Op;
+    // llvm::DenseMap<const llvm::Instruction*, Operation> _instr2Op;
     llvm::DenseMap<const llvm::Value*, GraphNode*> _value2NodeMap;
     std::vector<const GraphNode*> _nodes;
 

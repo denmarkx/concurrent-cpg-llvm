@@ -32,7 +32,6 @@
 #include "graph/nodes/FenceNode.h"
 #include "graph/nodes/SwitchNode.h"
 #include "graph/nodes/ThreadCreateNode.h"
-#include "parsing/OperationParserPass.h"
 // #include "parsing/PrimitiveParsingInfo.h"
 
 #include "llvm/ADT/TypeSwitch.h"
@@ -130,18 +129,6 @@ GraphNode* NodeManager::handleInstruction(const llvm::Instruction &instr) {
         if (call->getIntrinsicID() == llvm::Intrinsic::dbg_declare) {
             AllocaDbgDeclare::handleIntrinsic(llvm::dyn_cast<llvm::DbgDeclareInst>(&instr), this);
             return nullptr;
-        }
-
-        // Operation router:
-        if (auto it = _instr2Op.find(&instr); it != _instr2Op.end()) {
-            GraphNode *node = nullptr;
-            switch (it->second.kind) {
-                case THREAD_SPAWN: 
-                    node = createNode<ThreadCreateNode, llvm::CallBase>(instr);
-                    break;
-            }
-            node->handleOperation(it->second);
-            return node;
         }
     }
 

@@ -6,7 +6,6 @@
 #include "graph/base/GraphInfo.h"
 #include "graph/base/GraphEdge.h"
 #include "graph/base/NodeManager.h"
-#include "parsing/OperationParserPass.h"
 
 #include <unordered_map>
 #include <string>
@@ -29,7 +28,6 @@ public:
     );
     virtual ~GraphNode() = default;
     virtual void postInit(const llvm::Value*) {};
-    virtual void handleOperation(const Operation) {};
     virtual bool isTerminator() const { return false; }
 
     void setNameAsDump();

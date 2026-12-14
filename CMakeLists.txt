@@ -7,6 +7,8 @@ set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
 set(CMAKE_EXTENSIONS OFF)
 
 find_package(LLVM 21.1.8 REQUIRED CONFIG)
+find_package(yaml-cpp REQUIRED)
+
 include_directories(${LLVM_INCLUDE_DIRS})
 add_definitions(${LLVM_DEFINITIONS})
 
@@ -18,13 +20,14 @@ set(SOURCES
     graph/base/NodeManager.cxx
     subgraph/ControlFlowGraph.cxx
     parsing/GraphParserPass.cxx
-    parsing/Neo4jBuilder.cxx
-    parsing/OperationParserPass.cxx
-    parsing/OperationParserPass.h
+    # parsing/Neo4jBuilder.cxx
+    program/ProgramAnalysis.cxx
+    program/OperationSummary.cxx
 )
 
+
 add_executable(CCPG main.cxx ${SOURCES})
-target_link_libraries(CCPG PUBLIC ${LLVM_LIBS} neo4j-client)
+target_link_libraries(CCPG PRIVATE ${LLVM_LIBS} yaml-cpp::yaml-cpp)
 target_include_directories(CCPG PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
 
 # TODO: this is a hack for std::jthread.

@@ -1,5 +1,7 @@
 #include "parsing/GraphParserPass.h"
 #include "parsing/Neo4jBuilder.h"
+#include "program/OperationSummary.h"
+#include "program/ProgramAnalysis.h"
 #include "subgraph/ControlFlowGraph.h"
 #include "graph/base/NodeManager.h"
 #include "subgraph/SubgraphManager.h"
@@ -9,13 +11,11 @@
 #include "llvm/IR/LLVMContext.h"
 #include <memory>
 
-#include "parsing/OperationParserPass.h"
-
 int main() {
     llvm::LLVMContext ctx;
     llvm::SMDiagnostic error;
     
-    std::unique_ptr<llvm::Module> module = llvm::parseIRFile("../files/thread.ll", error, ctx);
+    std::unique_ptr<llvm::Module> module = llvm::parseIRFile("files/c_thread.ll", error, ctx);
 
     if (!module) {
         error.print("", llvm::errs());
@@ -29,6 +29,19 @@ int main() {
     // PM.add(new GraphParserPass(*nodeMgr));
     // PM.add(new ControlFlowGraph(*nodeMgr, *subgraphMgr));
     PM.run(*module);
+
+    ProgramAnalysis analysis;
+    analysis.index(*module);
+
+    OperationIndex index("test.yaml");
+    for (const llvm::Function &f : *module) {
+        auto x = index.lookup(f);
+        if (x) {
+            llvm::errs() << "found: " << f.getName() << "\n";
+        } else {
+            llvm::errs() << "unknown: " << f.getName() << "\n";
+        }
+    }
 
     // Neo4jBuilder builder = Neo4jBuilder("neo4j", "00000000");
     // builder.persist(*nodeMgr, *subgraphMgr);
