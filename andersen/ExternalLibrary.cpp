@@ -5,6 +5,7 @@
 
 #include "program/OperationSummary.h"
 
+#include "llvm/ADT/STLExtras.h"
 #include "llvm/IR/Attributes.h"
 #include "llvm/IR/DataLayout.h"
 #include "llvm/IR/InstrTypes.h"
@@ -256,8 +257,12 @@ bool Andersen::addConstraintForPrimitive(const CallBase *cs, const Function *f) 
         llvm::errs() << "role = entry\n";
         NodeIndex entry = argumentNode(cs, *(*p)[Role::ENTRY]);
         llvm::errs() << "entry = " << entry << "\n";
-        if (entry != AndersNodeFactory::InvalidIndex)
+        if (entry != AndersNodeFactory::InvalidIndex) {
+          llvm::errs() << "deferred routine pb to solver\n";
+          llvm::errs() << "   cs = " << *cs << "\n";
+          llvm::errs() << "   idx = " << idx << "\n";
           addDeferredCall(entry, {DeferredCall::Spawn, cs, idx});
+        }
       }
       return true;
       break;
@@ -268,7 +273,28 @@ bool Andersen::addConstraintForPrimitive(const CallBase *cs, const Function *f) 
 }
 
 void Andersen::bindSpawnRoutine(unsigned idx, const Function *routine) {
-  return; // TODO for when i finish opsum
+  llvm::errs() << "bindSpawnRoutine\n";
+  if (llvm::is_contained(spawnSites[idx].routines, routine))
+    return;
+
+  llvm::errs() << "aft is cont\n";
+
+  spawnSites[idx].routines.push_back(routine);
+  NodeIndex data = spawnSites[idx].data;
+
+  if (routine->isDeclaration())
+    return;
+
+  if (data != AndersNodeFactory::InvalidIndex && routine->arg_size() > 0
+    && typeContainsPointer(routine->getArg(0)->getType())) {
+    addConstraint(AndersConstraint::COPY, nodeFactory.getValueNodeFor(routine->getArg(0)), data);
+  }
+
+  NodeIndex retIdx = nodeFactory.getReturnNodeFor(routine);
+  if (retIdx != AndersNodeFactory::InvalidIndex) {
+    _routineRets.push_back(retIdx);
+    // TODO: join idx in join retvals should have a copy constraint to retidx.
+  }
 }
 
 NodeIndex Andersen::argumentNode(const CallBase *cs, ArgRef ref) {

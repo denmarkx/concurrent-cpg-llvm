@@ -13,9 +13,9 @@ OperationIndex::OperationIndex(std::string file) {
             static_cast<Event>(event),
         };
 
-        summary.roles[size_t(Role::HANDLE_OUT)] = {ArgRef{2, std::nullopt}};
-        summary.roles[size_t(Role::ENTRY)] = {ArgRef{3, std::nullopt}};
-        summary.roles[size_t(Role::DATA)] = {ArgRef{0, std::nullopt}};
+        summary.roles[size_t(Role::HANDLE_OUT)] = {ArgRef{0, std::nullopt}};
+        summary.roles[size_t(Role::ENTRY)] = {ArgRef{2, std::nullopt}};
+        summary.roles[size_t(Role::DATA)] = {ArgRef{3, std::nullopt}};
         _operations[summary.symbol] = summary;
     }
 }
