@@ -1,3 +1,4 @@
+#include "andersen/PointsToAnalysis.h"
 #include "parsing/GraphParserPass.h"
 #include "parsing/Neo4jBuilder.h"
 #include "program/OperationSummary.h"
@@ -41,6 +42,17 @@ int main() {
         } else {
             llvm::errs() << "unknown: " << f.getName() << "\n";
         }
+    }
+
+    PointsToAnalysis _pts(analysis, index);
+    _pts.run();
+
+    llvm::errs() << _pts.spawns.size() << "\n";
+    for (const SpawnInfo &s : _pts.spawns) {
+        llvm::errs() << "site = " << s.site << "\n";
+        llvm::errs() << "evt = " << (int)s.event->event << "\n";
+        llvm::errs() << "data = " << s.data << "\n";
+        llvm::errs() << "routines = " << s.routines[0]->getName() << "\n";
     }
 
     // Neo4jBuilder builder = Neo4jBuilder("neo4j", "00000000");

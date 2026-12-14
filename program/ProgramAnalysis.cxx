@@ -2,6 +2,8 @@
 #include "llvm/IR/Module.h"
 
 void ProgramAnalysis::index(const llvm::Module &module) {
+    m = &module;
+
     for (const llvm::Function &f : module) {
         if (f.isDeclaration()) continue;
 
@@ -19,6 +21,7 @@ void ProgramAnalysis::index(const llvm::Module &module) {
             };
 
             for (const llvm::Instruction &instr : bb) {
+                _instr2Id[&instr] = _instrs.size();
                 _instrs.push_back(&instr);
             }
 
@@ -29,4 +32,8 @@ void ProgramAnalysis::index(const llvm::Module &module) {
         fInfo.endInstr = _instrs.size();
         fInfo.endBlock = _blocks.size();
     }
+}
+
+uint32_t ProgramAnalysis::getInstrId(const llvm::Instruction *inst) const {
+    return _instr2Id.lookup(inst);
 }

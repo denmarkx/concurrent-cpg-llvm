@@ -229,10 +229,16 @@ bool Andersen::addConstraintForExternalLibrary(const CallBase *cs, const Functio
 }
 
 bool Andersen::addConstraintForPrimitive(const CallBase *cs, const Function *f) {
-  if (!_primitives) return false;
+  if (!_primitives) {
+    llvm::errs() << "!_prims\n";
+    return false;
+  }
 
   const Operation *p = _primitives->lookup(*f);
-  if (!p) return false;
+  if (!p) {
+    llvm::errs() << "!p\n";
+    return false;
+  }
 
   // TODO: wrapper promo
   // const Operation *v = _primitives->lookup(*cs->getFunction());
@@ -240,12 +246,16 @@ bool Andersen::addConstraintForPrimitive(const CallBase *cs, const Function *f) 
 
   switch(p->event) {
     case Event::THREAD_SPAWN: {
+      llvm::errs() << "ts\n";
       unsigned int idx = spawnSites.size();
       NodeIndex data = (*p)[Role::DATA] ? argumentNode(cs, *(*p)[Role::DATA]) : AndersNodeFactory::InvalidIndex;
+      llvm::errs() << "data = " << data << "\n";
       spawnSites.push_back({cs, p, data, {}});
 
       if ((*p)[Role::ENTRY]) {
+        llvm::errs() << "role = entry\n";
         NodeIndex entry = argumentNode(cs, *(*p)[Role::ENTRY]);
+        llvm::errs() << "entry = " << entry << "\n";
         if (entry != AndersNodeFactory::InvalidIndex)
           addDeferredCall(entry, {DeferredCall::Spawn, cs, idx});
       }

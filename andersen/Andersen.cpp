@@ -13,6 +13,10 @@
 using namespace llvm;
 
 Andersen::Andersen(const Module &module, bool solveConstraints) { runOnModule(module, solveConstraints); }
+Andersen::Andersen(const Module &module, const OperationIndex *primitives, bool solveConstraints) {
+    _primitives = primitives;
+    runOnModule(module, solveConstraints);
+}
 
 /*
  * Fills in the transitive pointsTo set for a given context.

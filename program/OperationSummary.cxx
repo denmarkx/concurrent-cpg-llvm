@@ -12,6 +12,10 @@ OperationIndex::OperationIndex(std::string file) {
             x["symbol"].as<std::string>(),
             static_cast<Event>(event),
         };
+
+        summary.roles[size_t(Role::HANDLE_OUT)] = {ArgRef{2, std::nullopt}};
+        summary.roles[size_t(Role::ENTRY)] = {ArgRef{3, std::nullopt}};
+        summary.roles[size_t(Role::DATA)] = {ArgRef{0, std::nullopt}};
         _operations[summary.symbol] = summary;
     }
 }

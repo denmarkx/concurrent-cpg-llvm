@@ -23,6 +23,7 @@ set(SOURCES
     andersen/ExternalLibrary.cpp
     andersen/NodeFactory.cpp
     andersen/NodeMap.cxx
+    andersen/PointsToAnalysis.cxx
     graph/base/GraphNode.cxx
     graph/base/NodeManager.cxx
     subgraph/ControlFlowGraph.cxx
