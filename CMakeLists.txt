@@ -1,6 +1,9 @@
 cmake_minimum_required(VERSION 3.23)
 project(CCPG)
 
+include(CTest)
+enable_testing()
+
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
@@ -24,19 +27,21 @@ set(SOURCES
     andersen/NodeFactory.cpp
     andersen/NodeMap.cxx
     andersen/PointsToAnalysis.cxx
-    graph/base/GraphNode.cxx
-    graph/base/NodeManager.cxx
-    subgraph/ControlFlowGraph.cxx
+    # graph/base/GraphNode.cxx
+    # graph/base/NodeManager.cxx
+    # subgraph/ControlFlowGraph.cxx
     parsing/GraphParserPass.cxx
     # parsing/Neo4jBuilder.cxx
     program/ProgramAnalysis.cxx
     program/OperationSummary.cxx
 )
 
+add_library(CCPG_A STATIC ${SOURCES})
+target_link_libraries(CCPG_A PUBLIC ${LLVM_LIBS} yaml-cpp)
+target_include_directories(CCPG_A PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
 
-add_executable(CCPG main.cxx ${SOURCES})
-target_link_libraries(CCPG PRIVATE ${LLVM_LIBS} yaml-cpp::yaml-cpp)
-target_include_directories(CCPG PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
+add_executable(CCPG main.cxx)
+target_link_libraries(CCPG PUBLIC CCPG_A)
 
 # TODO: this is a hack for std::jthread.
 # neo4jbuilder needs to use std::thread instead.
@@ -45,3 +50,11 @@ if (APPLE)
     target_compile_options(CCPG PRIVATE -fexperimental-library)
     target_link_options(CCPG PRIVATE -lc++)
 endif()
+
+file(GLOB TESTS tests/*.cxx)
+foreach(src ${TESTS})
+    get_filename_component(name ${src} NAME_WE)
+    add_executable(${name} ${src})
+    target_link_libraries(${name} PRIVATE CCPG_A)
+    add_test(NAME ${name} COMMAND ${name})
+endforeach()
