@@ -7,9 +7,12 @@
 #include <optional>
 #include <string>
 
-enum Event : uint8_t {
+// TODO: i think its a bit misleading to call this an event here
+// even though it technically (will be) one..at this point is just a primitive type.
+enum class Event : uint8_t {
     NONE,
     THREAD_SPAWN,
+    COUNT,
 };
 
 enum Role : uint8_t {

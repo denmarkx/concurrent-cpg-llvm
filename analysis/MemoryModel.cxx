@@ -1,3 +1,7 @@
+// NOTES:
+//  - the SW stuff is wildly incomplete atm
+//  - but instead of treating mutexes as acq/rel i think LSA might be better to do.
+
 #include "MemoryModel.h"
 #include "analysis/ThreadResolver.h"
 #include "andersen/PointsToAnalysis.h"
@@ -214,7 +218,7 @@ void MemoryModel::buildProgramOrder() {
 
 void MemoryModel::buildSynchronizesWith() {
     for (const SyncEvent &s : _syncEvents) {
-        if (s.kind == Event::THREAD_SPAWN) {
+        if (s.kind == SyncKind::SPAWN) {
             for (uint32_t t : _tr.getSpawnedAt(s.instr)) {
                 llvm::errs() << "sw edge" << "\n";
                 addEdge({_syncOf.lookup(&s), _startEvents[t], Relations::SW});

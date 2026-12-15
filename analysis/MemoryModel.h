@@ -47,6 +47,8 @@ struct MemoryEvent {
     EventKind kind = EventKind::READ;
     AtomicOrdering rMode = AtomicOrdering::NotAtomic;
     AtomicOrdering wMode = AtomicOrdering::NotAtomic;
+    AtomicOrdering rMustMode = AtomicOrdering::NotAtomic;
+    AtomicOrdering wMustMode = AtomicOrdering::NotAtomic;
     llvm::SmallVector<uint32_t, 2> threads;
     llvm::SparseBitVector<> locations;
     std::optional<int64_t> constVal;

@@ -24,7 +24,7 @@ static llvm::SparseBitVector<> resolveArg(const PointsToAnalysis &pta, const llv
 
 static llvm::SparseBitVector<> handleLocations(const PointsToAnalysis &pta, const SyncEvent &e, const llvm::CallBase &cb) {
     const Operation &p = *e.op;
-    if (e.kind == Event::THREAD_SPAWN) {
+    if (e.kind == SyncKind::SPAWN) {
         if (p[Role::HANDLE_OUT])
             return resolveArg(pta, cb, *p[Role::HANDLE_OUT]);
     }
@@ -50,7 +50,7 @@ std::vector<SyncEvent> buildSyncEvents(const ProgramAnalysis &p, const PointsToA
         }
 
         for (const Operation* p : operations) {
-            SyncEvent e{i, p->event, p};
+            SyncEvent e{i, getSyncKind(p->event), p};
 
             e.locations = handleLocations(pta, e, *cb);
             out.push_back(std::move(e));
