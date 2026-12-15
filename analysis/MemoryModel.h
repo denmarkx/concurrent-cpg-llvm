@@ -9,6 +9,8 @@
 #include "llvm/ADT/SmallVector.h"
 #include "llvm/ADT/SparseBitVector.h"
 #include "llvm/Support/AtomicOrdering.h"
+#include <deque>
+#include <tuple>
 #include <utility>
 
 /*
@@ -66,6 +68,13 @@ struct AtomicFlag {
     llvm::SmallVector<uint32_t, 2> guardedRs;
 };
 
+typedef std::pair<uint32_t, uint32_t> HBState;
+
+struct HBPredecessor {
+    HBState from;
+    uint32_t edgeFrom;
+};
+
 class MemoryModel {
 public:
     MemoryModel(const ProgramAnalysis &P, PointsToAnalysis &PTA, const ThreadResolver &TR, const OperationIndex &S,
@@ -74,6 +83,17 @@ public:
 
     uint32_t getReleaseFor(uint32_t s) const;
     uint32_t getAcquireFor(uint32_t s) const;
+
+    bool happensBefore(uint32_t a, uint32_t b, uint32_t t) const;
+    bool happensAfter(uint32_t a, uint32_t b, uint32_t t) const;
+    bool dominatesInThread(uint32_t t, uint32_t f, uint32_t instrA, uint32_t instrB, unsigned int depth) const;
+    bool mustHappenBeforeInstr(uint32_t instrA, uint32_t instrB) const;
+    bool mustHappenBeforeEvent(uint32_t eventA, uint32_t eventB) const;
+
+    std::optional<HBState> searchHB(uint32_t threadA, uint32_t eventA, uint32_t threadB, uint32_t eventB, llvm::DenseMap<HBState, HBPredecessor>* preds) const;
+    llvm::SparseBitVector<> reachableFrom(uint32_t t, uint32_t s) const;
+
+    llvm::SparseBitVector<> bfs(const Thread &t, uint32_t start, const llvm::SparseBitVector<> *part) const;
 
     template <class F>
     void forICFGSuccessors(const Thread &t, uint32_t i, F f) const;
@@ -118,8 +138,12 @@ private:
     llvm::DenseSet<std::tuple<uint32_t, uint32_t, uint8_t>> _seenEdges;
     std::vector<MemoryEdge> _edges;
 
+    mutable llvm::DenseMap<std::pair<uint32_t, uint32_t>, llvm::SparseBitVector<>> _reachCache;
+    mutable llvm::DenseMap<std::tuple<uint32_t, uint32_t, uint32_t, uint32_t>, bool> _hbCache;
+
 private:
     std::vector<std::vector<uint32_t>> _programOrder;
+    std::vector<std::vector<uint32_t>> _syncWith;
 };
 
 /*
@@ -138,4 +162,30 @@ void MemoryModel::forICFGSuccessors(const Thread &t, uint32_t i, F f) const {
     if (llvm::isa<llvm::ReturnInst>(_p.getInstructions()[i]))
       for (uint32_t k : getCallerContinuations(t, _p.getFunctionByInstrId(i)))
         f(k);
+}
+
+/*
+ * BFS over a threads ICFG. Set "part" is visited, but not expanded.
+*/
+inline llvm::SparseBitVector<> MemoryModel::bfs(const Thread &t, uint32_t start, const llvm::SparseBitVector<> *part) const {
+    llvm::SparseBitVector<> seen;
+    std::deque<uint32_t> q{start};
+
+    while (!q.empty()) {
+        uint32_t i = q.front();
+        q.pop_front();
+
+        if (seen.test(i))
+            continue;
+        seen.set(i);
+
+        if (part && part->test(i))
+            continue;
+
+        forICFGSuccessors(t, i, [&](uint32_t n) {
+            q.push_back(n);
+        });
+    }
+
+    return seen;
 }

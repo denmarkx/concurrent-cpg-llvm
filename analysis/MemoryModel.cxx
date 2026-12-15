@@ -5,6 +5,7 @@
 #include "MemoryModel.h"
 #include "analysis/ThreadResolver.h"
 #include "andersen/PointsToAnalysis.h"
+#include "program/CallGraph.h"
 #include "program/OperationSummary.h"
 #include "llvm/ADT/SmallVector.h"
 #include "llvm/ADT/SparseBitVector.h"
@@ -17,6 +18,7 @@ MemoryModel::MemoryModel(const ProgramAnalysis &P, PointsToAnalysis &PTA, const 
     _pta(PTA),
     _tr(TR),
     _s(S),
+    _syncWith(TR.getAllThreads().size()),
     _syncEvents(syncEvents),
     _startEvents(TR.getAllThreads().size(), ~0u),
     _exitEvents(TR.getAllThreads().size(), ~0u),
@@ -171,6 +173,9 @@ void MemoryModel::addEdge(MemoryEdge e) {
     llvm::errs() << "Edge: " << e.from << " -> " << e.to << "\n";
     if (e.rel == Relations::PO) {
         _programOrder[e.from].push_back(e.to);
+    } else if (e.rel == Relations::SW) {
+        for (uint32_t t : _events[e.from].threads)
+            _syncWith[t].push_back(_edges.size());
     }
     _edges.push_back(e);
 }
@@ -332,4 +337,119 @@ uint32_t MemoryModel::getReleaseFor(uint32_t s) const {
 
 uint32_t MemoryModel::getAcquireFor(uint32_t r) const {
     return ~0u;   
+}
+
+/*
+ * a precedes b on thread t.
+*/
+bool MemoryModel::happensBefore(uint32_t a, uint32_t b, uint32_t t) const {
+    return !reachableFrom(t, _events[b].instr).test(_events[a].instr);
+}
+
+/*
+ * a precedes b on thread t.
+*/
+bool MemoryModel::happensAfter(uint32_t a, uint32_t b, uint32_t t) const {
+    return dominatesInThread(t, _p.getFunctionByInstrId(_events[a].instr), 
+        _events[a].instr, _events[b].instr, 8); // XXX: depth 8 for now
+}
+
+/*
+ * Determines if every path of threat t -> instrB passes a point in a function.
+ * instrA must dominate instrB inside the func. Outside the func, instrA must dominate
+ * every call site through which the thread enters instrB's function.
+ * This is REALLY dependent on how optimizes the dom tree and call graph are.
+*/
+bool MemoryModel::dominatesInThread(uint32_t t, uint32_t f, uint32_t instrA, uint32_t instrB, unsigned int depth) const {
+    uint32_t funcB = _p.getFunctionByInstrId(instrB);
+    if (funcB == f)
+        return _p.getDomTree(f).dominates(_p.getInstructions()[instrA], _p.getInstructions()[instrB]);
+
+    bool any = false;
+    for (const CallEdge &e : _tr.getCallGraph().edgesInto(funcB)) {
+        if (e.viaPrimitive || _tr.getAllThreads()[t].exec[e.caller] == Count::Zero)
+            continue;
+
+        // recursively go down to check if the cs is dominated by instrA
+        if (!dominatesInThread(t, f, instrA, e.site, depth-1))
+            return false;
+        any = true;
+    }
+    return any;
+}
+
+llvm::SparseBitVector<> MemoryModel::reachableFrom(uint32_t t, uint32_t s) const {
+    auto [it, fresh] = _reachCache.try_emplace({t, s});
+    if (fresh)
+        forICFGSuccessors(_tr.getAllThreads()[t], s, [&](uint32_t n) {
+            it->second |= bfs(_tr.getAllThreads()[t], n, nullptr);
+        });
+    return it->second;
+}
+
+/*
+ * Identifies the state that shows that eventA-[HB]->eventB.
+*/
+std::optional<HBState> MemoryModel::searchHB(uint32_t threadA, uint32_t eventA, uint32_t threadB, uint32_t eventB, llvm::DenseMap<HBState, HBPredecessor> *preds) const {
+    // a. No thread boundary crossed, so our state is hb(a, b).
+    if (threadA == threadB && happensBefore(eventA, eventB, threadA))
+        return HBState{threadA, eventA};
+
+    llvm::SmallVector<HBState, 16> stack{{threadA, eventA}};
+    llvm::DenseSet<HBState> seen;
+
+    // search forward from threadA
+    while (!stack.empty()) {
+        HBState st = stack.pop_back_val();
+        auto [t, entered] = st;
+
+        if (!seen.insert(st).second)
+            continue;
+
+        // b. if the search finds that an inner event in threadB is after eventB,
+        //    we can acknowledge that every instance of eventB follows an instance of that event
+        if (entered != eventA && t == threadB && happensAfter(entered, eventB, threadB))
+            return st;
+
+        for (uint32_t k : _syncWith[t]) {
+            const MemoryEdge &e = _edges[k];
+
+            // the arbitrary count is for later..
+            uint32_t single = _events[e.to].threads.size() == 1 ? _events[e.to].threads[0] : ~0u;
+
+            // c. check if the event that we entered the current thread happens before the source
+            if (single == ~0u || !happensBefore(entered, e.from, t))
+                continue;
+
+            stack.push_back({single, e.to});
+
+            if (preds)
+                preds->try_emplace({single, e.to}, HBPredecessor{st, e.from});
+        }
+    }
+
+    return std::nullopt;
+}
+
+// NOTE: technically this is the actual public API for HB
+bool MemoryModel::mustHappenBeforeInstr(uint32_t instrA, uint32_t instrB) const {
+    uint32_t eventA = _startEvents[instrA];
+    uint32_t eventB = _startEvents[instrB];
+    return eventA != ~0u && eventB != ~0u && mustHappenBeforeEvent(eventA, eventB);
+}
+
+bool MemoryModel::mustHappenBeforeEvent(uint32_t eventA, uint32_t eventB) const {
+    if (_events[eventA].threads.empty() || _events[eventB].threads.empty())
+        return false;
+
+    for (uint32_t threadA : _events[eventA].threads) {
+        for (uint32_t threadB : _events[eventB].threads) {
+            auto [it, fresh] = _hbCache.try_emplace({threadA, eventA, threadB, eventB}, false);
+            if (fresh)
+                it->second = searchHB(threadA, eventA, threadB, eventB, nullptr).has_value();
+            if (!it->second)
+                return false;
+        }
+    }
+    return true;
 }
