@@ -38,6 +38,7 @@ enum class EventKind : uint8_t {
     START,
     EXIT,
     LIB,
+    INIT,
 };
 
 struct MemoryEvent {
@@ -48,6 +49,7 @@ struct MemoryEvent {
     AtomicOrdering wMode = AtomicOrdering::NotAtomic;
     llvm::SmallVector<uint32_t, 2> threads;
     llvm::SparseBitVector<> locations;
+    std::optional<int64_t> constVal;
 };
 
 struct MemoryEdge {
@@ -56,11 +58,20 @@ struct MemoryEdge {
     uint8_t rel;
 };
 
+struct AtomicFlag {
+    uint32_t releaseEvt;
+    int64_t value;
+    llvm::SmallVector<uint32_t, 2> guardedRs;
+};
+
 class MemoryModel {
 public:
     MemoryModel(const ProgramAnalysis &P, PointsToAnalysis &PTA, const ThreadResolver &TR, const OperationIndex &S,
         const std::vector<SyncEvent> &syncEvents);
     void run();
+
+    uint32_t getReleaseFor(uint32_t s) const;
+    uint32_t getAcquireFor(uint32_t s) const;
 
     template <class F>
     void forICFGSuccessors(const Thread &t, uint32_t i, F f) const;
@@ -81,6 +92,8 @@ private:
     llvm::SmallVector<std::pair<uint32_t, bool>, 4> getNextEvents(uint32_t tId, llvm::ArrayRef<uint32_t> starts) const;
     std::vector<uint32_t> getAtomicLocations() const;
 
+    std::optional<AtomicFlag> matchAtomicFlag(uint32_t l);
+
 private:
     const ProgramAnalysis &_p;
     const PointsToAnalysis &_pta;
@@ -92,6 +105,7 @@ private:
 
     llvm::DenseMap<uint32_t, std::vector<uint32_t>> _writers;
     llvm::DenseMap<uint32_t, std::vector<uint32_t>> _readers;
+    llvm::DenseMap<uint32_t, uint32_t> _initEvents;
 
     llvm::DenseMap<const SyncEvent *, uint32_t> _syncOf;
 

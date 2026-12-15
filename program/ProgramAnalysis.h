@@ -2,7 +2,9 @@
 
 #include "llvm/ADT/DenseMap.h"
 #include "llvm/IR/CFG.h"
+#include "llvm/IR/Dominators.h"
 #include "llvm/IR/Module.h"
+#include "llvm/Analysis/PostDominators.h"
 #include <llvm/IR/Instruction.h>
 #include <cstdint>
 
@@ -32,6 +34,10 @@ public:
     const std::vector<FunctionInfo>& getFunctions() const;
     const std::vector<const llvm::Instruction*>& getInstructions() const;
 
+    const llvm::DominatorTree &getDomTree(uint32_t funcId) const;
+    const llvm::PostDominatorTree &getPostDomTree(uint32_t funcId) const;
+    bool isDomBackEdge(uint32_t fromInstId, uint32_t toInstId) const;
+
     template <class F> 
     void forEachSuccessor(uint32_t i, F f) const;
 
@@ -49,6 +55,9 @@ private:
     llvm::DenseMap<const llvm::Instruction*, uint32_t> _instr2Id;
     llvm::DenseMap<const llvm::Function*, uint32_t> _func2Id;
     llvm::DenseMap<const llvm::BasicBlock*, uint32_t> _block2Id;
+
+    mutable std::vector<std::unique_ptr<llvm::DominatorTree>> _domCache;
+    mutable std::vector<std::unique_ptr<llvm::PostDominatorTree>> _postDomCache;
 };
 
 template <class F> void ProgramAnalysis::forEachSuccessor(uint32_t i, F f) const {

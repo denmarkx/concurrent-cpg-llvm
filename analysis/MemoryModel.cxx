@@ -4,6 +4,8 @@
 #include "program/OperationSummary.h"
 #include "llvm/ADT/SmallVector.h"
 #include "llvm/ADT/SparseBitVector.h"
+#include "llvm/Support/AtomicOrdering.h"
+#include "analysis/MemoryModelUtil.h"
 
 MemoryModel::MemoryModel(const ProgramAnalysis &P, PointsToAnalysis &PTA, const ThreadResolver &TR, const OperationIndex &S,
     const std::vector<SyncEvent> &syncEvents) :
@@ -65,6 +67,14 @@ void MemoryModel::identifyEvents() {
         exitE.kind = EventKind::EXIT;
         exitE.threads = {t.id};
         _exitEvents[t.id] = add(std::move(exitE));
+    }
+
+    for (uint32_t l : getAtomicLocations()) {
+        MemoryEvent e;
+        e.kind = EventKind::INIT;
+        e.locations.set(l);
+        e.constVal = Util::getInitializerValue(_pta, l);
+        _initEvents[l] = add(std::move(e));
     }
 }
 
@@ -228,4 +238,94 @@ std::vector<uint32_t> MemoryModel::getAtomicLocations() const {
     for (uint32_t loc : pts)
         out.push_back(loc);
     return out;
+}
+
+/*
+ * A pair of accesses is connected by an edge a -> b if all conditions hold.
+ * The name here is a bit misleading..as I sort of conflate spawn/join with rel/acq semantics.
+*/
+std::optional<AtomicFlag> MemoryModel::matchAtomicFlag(uint32_t l) {
+    const PtsObj &obj = _pta.objs[_pta.locs[l].objectId];
+    if (obj.kind == ObjectKind::UNIVERSAL)
+        return std::nullopt;
+
+    std::optional<int64_t> initV = _events[_initEvents.lookup(l)].constVal;
+    if (!initV)
+        return std::nullopt;
+
+    // a: every write event on loc l has a cosnt val.
+    llvm::SmallVector<uint32_t, 2> setters;
+
+    auto wIt = _writers.find(l);
+
+    if (wIt != _writers.end()) {
+        for (uint32_t w : wIt->second) {
+            if (!_events[w].constVal)
+                return std::nullopt;
+            if (*_events[w].constVal != *initV)
+                setters.push_back(w);
+        }
+    }
+
+    // b. store constants minus initV are on value stored on one event.
+    if (setters.size() != 1)
+        return std::nullopt;
+
+    uint32_t s = setters[0];
+
+    // TODO...
+    return std::nullopt;
+}
+
+/*
+ * Returns the instruction id for the fence dominated by all others or the one that dominates all others or ~0u.
+*/
+template<class T>
+static uint32_t getNearestFence(const ProgramAnalysis &p, const std::vector<MemoryEvent>& events,
+    const std::vector<uint32_t>& firstInstrAt, uint32_t f, T t, bool latest) {
+
+    const llvm::DominatorTree &tree = p.getDomTree(f);
+    uint32_t best = ~0u;
+
+    for (uint32_t i=p.getFunctions()[f].startInstr; i < p.getFunctions()[f].endInstr; i++) {
+        uint32_t x = firstInstrAt[i];
+
+        if (x == ~0u || events[x].kind != EventKind::FENCE || !t(x))
+            continue;
+
+        const llvm::Instruction *instr = p.getInstructions()[i];
+        const llvm::Instruction *bestInstr = best == ~0u ?
+            nullptr : p.getInstructions()[events[best].instr];
+
+        if (!bestInstr || (latest ? tree.dominates(bestInstr, instr) : tree.dominates(instr, bestInstr)))
+            best = x;
+    }
+
+    return best;
+}
+
+/*
+ * Returns the event that releases for the atomic write.
+ * This'll return the atomic operation itself it is release
+ * ..otherwise we look to the nearest dominating fence if available.
+*/
+uint32_t MemoryModel::getReleaseFor(uint32_t s) const {
+    const MemoryEvent &e = _events[s];
+
+    if (e.instr == ~0u || e.wMode == AtomicOrdering::NotAtomic)
+        return ~0u;
+
+    if (isAtLeastOrStrongerThan(e.wMode, AtomicOrdering::Release))
+        return s;
+
+    const llvm::Instruction *sInstr = _p.getInstructions()[e.instr];
+    uint32_t f = _p.getFunctionByInstrId(e.instr);
+    return getNearestFence(_p, _events, _firstInstrAt, f, [&](uint32_t x) {
+        return isAtLeastOrStrongerThan(_events[x].wMode, AtomicOrdering::Release) &&
+            _p.getDomTree(f).dominates(_p.getInstructions()[_events[x].instr], sInstr);
+    }, true);
+}
+
+uint32_t MemoryModel::getAcquireFor(uint32_t r) const {
+    return ~0u;   
 }

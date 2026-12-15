@@ -62,3 +62,29 @@ uint32_t ProgramAnalysis::getFunctionByInstrId(uint32_t instrId) const {
 const std::vector<const llvm::Instruction*>& ProgramAnalysis::getInstructions() const {
     return _instrs;
 }
+
+const llvm::DominatorTree& ProgramAnalysis::getDomTree(uint32_t funcId) const {
+    if (_domCache.empty())
+        _domCache.resize(_functions.size());
+    if (!_domCache[funcId])
+        _domCache[funcId] = std::make_unique<llvm::DominatorTree>(const_cast<llvm::Function&>(*_functions[funcId].f));
+    return *_domCache[funcId];
+}
+
+const llvm::PostDominatorTree& ProgramAnalysis::getPostDomTree(uint32_t funcId) const {
+    if (_postDomCache.empty())
+        _postDomCache.resize(_functions.size());
+    if (!_postDomCache[funcId])
+        _postDomCache[funcId] = std::make_unique<llvm::PostDominatorTree>(const_cast<llvm::Function&>(*_functions[funcId].f));
+    return *_postDomCache[funcId];
+}
+
+bool ProgramAnalysis::isDomBackEdge(uint32_t fromInstId, uint32_t toInstId) const {
+    if (getFunctionByInstrId(fromInstId) != getFunctionByInstrId(toInstId) || toInstId != _blocks[_blockOf[toInstId]].startInstr)
+        return false;
+
+    return getDomTree(_functionOf[toInstId]).dominates(
+        _blocks[_blockOf[toInstId]].bb,
+        _blocks[_blockOf[fromInstId]].bb
+    );
+}
