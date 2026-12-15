@@ -60,6 +60,7 @@ public:
     const CallGraph &getCallGraph() const;
     llvm::SmallVector<uint32_t, 2> getThreadsExecuting(uint32_t instrId) const;
 
+    llvm::ArrayRef<Thread> getAllThreads() const;
 
 private:
     llvm::SmallVector<uint32_t, 2> routines(const SpawnInfo &sp);

@@ -17,6 +17,8 @@ void ProgramAnalysis::index(const llvm::Module &module) {
 
         for (const llvm::BasicBlock &bb : f) {
             uint32_t blockId = _blocks.size();
+            _block2Id[&bb] = blockId;
+
             BlockInfo bInfo{
                 &bb, functionId,
                 uint32_t(_instrs.size()), 0
@@ -25,6 +27,8 @@ void ProgramAnalysis::index(const llvm::Module &module) {
             for (const llvm::Instruction &instr : bb) {
                 _instr2Id[&instr] = _instrs.size();
                 _instrs.push_back(&instr);
+
+                _blockOf.push_back(blockId);
                 _functionOf.push_back(functionId);
             }
 

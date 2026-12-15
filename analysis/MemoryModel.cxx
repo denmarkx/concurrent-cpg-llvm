@@ -1,13 +1,22 @@
 #include "MemoryModel.h"
 #include "analysis/ThreadResolver.h"
 #include "andersen/PointsToAnalysis.h"
+#include "llvm/ADT/SmallVector.h"
 #include "llvm/ADT/SparseBitVector.h"
 
 MemoryModel::MemoryModel(const ProgramAnalysis &P, PointsToAnalysis &PTA, const ThreadResolver &TR, const OperationIndex &S) :
-    _p(P), _pta(PTA), _tr(TR), _s(S) {}
+    _p(P),
+    _pta(PTA),
+    _tr(TR),
+    _s(S),
+    _startEvents(TR.getAllThreads().size(), ~0u),
+    _exitEvents(TR.getAllThreads().size(), ~0u),
+    _firstInstrAt(P.getInstructions().size(), ~0u)
+{}
 
 void MemoryModel::run() {
     identifyEvents();
+    buildProgramOrder();
 }
 
 void MemoryModel::identifyEvents() {
@@ -33,7 +42,39 @@ void MemoryModel::identifyEvents() {
             event.wMode = store->getOrdering();
             event.locations = getAccessLocations(store->getPointerOperand(), store->getValueOperand()->getType());
         }
+
+        add(std::move(event));
     }
+
+    for (const Thread &t : _tr.getAllThreads()) {
+        MemoryEvent startE;
+        startE.kind = EventKind::START;
+        startE.threads = {t.id};
+        _startEvents[t.id] = add(std::move(startE));
+
+        MemoryEvent exitE;
+        exitE.kind = EventKind::EXIT;
+        exitE.threads = {t.id};
+        _exitEvents[t.id] = add(std::move(exitE));
+    }
+}
+
+uint32_t MemoryModel::add(MemoryEvent e) {
+    e.id = _events.size();
+
+    if (e.instr != ~0u && _firstInstrAt[e.instr] == ~0u)
+        _firstInstrAt[e.instr] = e.id;
+
+    if (e.kind == EventKind::WRITE)
+        for (uint32_t l : e.locations)
+            _writers[l].push_back(e.id);
+    
+    if (e.kind == EventKind::READ)
+        for (uint32_t l : e.locations)
+            _readers[l].push_back(e.id);
+
+    _events.push_back(std::move(e));
+    return _events.back().id;
 }
 
 /*
@@ -55,4 +96,88 @@ llvm::SparseBitVector<> MemoryModel::getAccessLocations(const llvm::Value *ptr, 
     }
 
     return retval;
+}
+
+llvm::SmallVector<std::pair<uint32_t, bool>, 4> MemoryModel::getNextEvents(uint32_t tId, llvm::ArrayRef<uint32_t> starts) const {
+    llvm::SmallVector<std::pair<uint32_t, bool>, 4> out;
+    llvm::SmallVector<std::pair<uint32_t, bool>, 8> stack;
+
+    for (uint32_t s : _startEvents)
+        stack.push_back({s, false});
+
+    llvm::DenseSet<std::pair<uint32_t, unsigned int>> seen;
+    while (!stack.empty()) {
+        auto [i, back] = stack.pop_back_val();
+
+        if (!seen.insert({i, unsigned(back)}).second)
+            continue;
+
+        if (uint32_t f = _firstInstrAt[i]; f != ~0u) {
+            out.push_back({f, back});
+            continue;
+        }
+
+        if (llvm::isa<llvm::ReturnInst>(_p.getInstructions()[i]) &&
+            llvm::is_contained(_tr.getAllThreads()[tId].entries, _p.getFunctionByInstrId(i))) {
+            out.push_back({_exitEvents[tId], back});
+        }
+
+        forICFGSuccessors(_tr.getAllThreads()[tId], i, [&](uint32_t n) {
+            stack.push_back({n, back});
+        });
+    }
+
+    return out;
+}
+
+void MemoryModel::addEdge(MemoryEdge e) {
+    if (!_seenEdges.insert({e.from, e.to, e.rel}).second)
+        return;
+
+    if (e.rel == Relations::PO) {
+        llvm::errs() << "Edge: " << e.from << " -> " << e.to << "\n";
+        _programOrder[e.from].push_back(e.to);
+    }
+    _edges.push_back(e);
+}
+
+llvm::SmallVector<uint32_t, 4> MemoryModel::getCallerContinuations(const Thread &t, uint32_t f) const {
+    llvm::SmallVector<uint32_t, 4> out;
+    for (const CallEdge &e : _tr.getCallGraph().edgesInto(f)) {
+        if (e.viaPrimitive || t.exec[e.caller] == Count::Zero) continue;
+            _p.forEachSuccessor(e.site, [&](uint32_t n) {
+                out.push_back(n);
+            });
+    }
+    return out;
+}
+
+void MemoryModel::buildProgramOrder() {
+    _programOrder.assign(_events.size(), {});
+
+    for (const MemoryEvent &e : _events) {
+        if (e.instr == ~0u)
+            continue;
+
+        for (uint32_t t : e.threads) {
+            llvm::SmallVector<uint32_t, 4> successors;
+            forICFGSuccessors(_tr.getAllThreads()[t], e.instr, [&](uint32_t n) {
+                successors.push_back(n);
+            });
+
+            for (auto [f, back] : getNextEvents(t, successors))
+                addEdge({e.id, f, Relations::PO});
+        }
+    }
+
+    // start(t) -> first
+    for (const Thread &t : _tr.getAllThreads()) {
+        llvm::SmallVector<uint32_t, 2> entry;
+
+        for (uint32_t f : t.entries)
+            entry.push_back(_p.getFunctions()[f].startInstr);
+
+        for (auto [f, back] : getNextEvents(t.id, entry))
+            addEdge({_startEvents[t.id], f, Relations::PO});
+    }
 }

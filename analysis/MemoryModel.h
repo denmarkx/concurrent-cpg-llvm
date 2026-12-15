@@ -7,6 +7,7 @@
 #include "llvm/ADT/SmallVector.h"
 #include "llvm/ADT/SparseBitVector.h"
 #include "llvm/Support/AtomicOrdering.h"
+#include <utility>
 
 /*
 * MemoryModel.cxx/.h is based on the RC11 paper that is a corrected
@@ -20,11 +21,20 @@
 * Relations are defined over the events of an execution.
 */
 
+enum Relations : uint8_t {
+    PO,
+    RF,
+    MO,
+    SW
+};
+
 enum class EventKind : uint8_t {
     READ,
     WRITE,
     RMW,
     FENCE,
+    START,
+    EXIT
 };
 
 struct MemoryEvent {
@@ -37,20 +47,68 @@ struct MemoryEvent {
     llvm::SparseBitVector<> locations;
 };
 
+struct MemoryEdge {
+    uint32_t from;
+    uint32_t to;
+    uint8_t rel;
+};
+
 class MemoryModel {
 public:
     MemoryModel(const ProgramAnalysis &P, PointsToAnalysis &PTA, const ThreadResolver &TR, const OperationIndex &S);
     void run();
 
+    template <class F>
+    void forICFGSuccessors(const Thread &t, uint32_t i, F f) const;
+
 private:
     void identifyEvents();
 
+    uint32_t add(MemoryEvent e);
+    void addEdge(MemoryEdge e);
+
+    void buildProgramOrder();
+
     llvm::SparseBitVector<> getAccessLocations(const llvm::Value*, llvm::Type*) const;
+    llvm::SmallVector<uint32_t, 4> getCallerContinuations(const Thread &, uint32_t) const;
+    llvm::SmallVector<std::pair<uint32_t, bool>, 4> getNextEvents(uint32_t tId, llvm::ArrayRef<uint32_t> starts) const;
 
 private:
     const ProgramAnalysis &_p;
     const PointsToAnalysis &_pta;
     const ThreadResolver &_tr;
     const OperationIndex &_s;
+
+    std::vector<MemoryEvent> _events;
+
+    llvm::DenseMap<uint32_t, std::vector<uint32_t>> _writers;
+    llvm::DenseMap<uint32_t, std::vector<uint32_t>> _readers;
+
+    std::vector<uint32_t> _startEvents;
+    std::vector<uint32_t> _exitEvents;
+    std::vector<uint32_t> _firstInstrAt;
+
+    llvm::DenseSet<std::tuple<uint32_t, uint32_t, uint8_t>> _seenEdges;
+    std::vector<MemoryEdge> _edges;
+
+private:
+    std::vector<std::vector<uint32_t>> _programOrder;
 };
 
+/*
+ * Interprocedural CFG successors of instruction i of thread t.
+*/
+template <class F>
+void MemoryModel::forICFGSuccessors(const Thread &t, uint32_t i, F f) const {
+    _p.forEachSuccessor(i, [&](uint32_t n) {
+        f(n);
+    });
+
+    for (const CallEdge &e : _tr.getCallGraph().edgesAt(i))
+        if (!e.viaPrimitive && t.exec[e.callee] != Count::Zero)
+            f(_p.getFunctions()[e.callee].startInstr);
+
+    if (llvm::isa<llvm::ReturnInst>(_p.getInstructions()[i]))
+      for (uint32_t k : getCallerContinuations(t, _p.getFunctionByInstrId(i)))
+        f(k);
+}

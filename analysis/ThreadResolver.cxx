@@ -107,3 +107,11 @@ llvm::SmallVector<uint32_t, 2> ThreadResolver::getThreadsExecuting(uint32_t inst
 
     return retval;
 }
+
+llvm::ArrayRef<Thread> ThreadResolver::getAllThreads() const {
+    return _threads;
+}
+
+const CallGraph& ThreadResolver::getCallGraph() const {
+    return _callGraph;
+}

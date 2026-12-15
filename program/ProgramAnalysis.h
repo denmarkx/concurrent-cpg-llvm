@@ -1,6 +1,7 @@
 #pragma once
 
 #include "llvm/ADT/DenseMap.h"
+#include "llvm/IR/CFG.h"
 #include "llvm/IR/Module.h"
 #include <llvm/IR/Instruction.h>
 #include <cstdint>
@@ -31,6 +32,9 @@ public:
     const std::vector<FunctionInfo>& getFunctions() const;
     const std::vector<const llvm::Instruction*>& getInstructions() const;
 
+    template <class F> 
+    void forEachSuccessor(uint32_t i, F f) const;
+
 public:
     const llvm::Module *m;
 
@@ -38,8 +42,23 @@ private:
     std::vector<FunctionInfo> _functions;
     std::vector<BlockInfo> _blocks;
     std::vector<const llvm::Instruction *> _instrs;
+
     std::vector<uint32_t> _functionOf; // instrId -> functionId
+    std::vector<uint32_t> _blockOf; // instrId -> blockId
 
     llvm::DenseMap<const llvm::Instruction*, uint32_t> _instr2Id;
     llvm::DenseMap<const llvm::Function*, uint32_t> _func2Id;
+    llvm::DenseMap<const llvm::BasicBlock*, uint32_t> _block2Id;
 };
+
+template <class F> void ProgramAnalysis::forEachSuccessor(uint32_t i, F f) const {
+    const BlockInfo &block = _blocks[_blockOf[i]];
+    if (i != block.endInstr) {
+        f(i+1);
+        return;
+    }
+
+    const llvm::Instruction *t = _instrs[i];
+    for (const llvm::BasicBlock *bb : llvm::successors(t->getParent()))
+        f(_blocks[_block2Id.lookup(bb)].startInstr);
+}
