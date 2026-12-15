@@ -1,6 +1,7 @@
 #include "MemoryModel.h"
 #include "analysis/ThreadResolver.h"
 #include "andersen/PointsToAnalysis.h"
+#include "program/OperationSummary.h"
 #include "llvm/ADT/SmallVector.h"
 #include "llvm/ADT/SparseBitVector.h"
 
@@ -19,6 +20,7 @@ MemoryModel::MemoryModel(const ProgramAnalysis &P, PointsToAnalysis &PTA, const 
 void MemoryModel::run() {
     identifyEvents();
     buildProgramOrder();
+    buildSynchronizesWith();
 }
 
 void MemoryModel::identifyEvents() {
@@ -43,6 +45,11 @@ void MemoryModel::identifyEvents() {
             event.kind = EventKind::WRITE;
             event.wMode = store->getOrdering();
             event.locations = getAccessLocations(store->getPointerOperand(), store->getValueOperand()->getType());
+        }
+
+        else if (auto syncEvent = getEventsAt(_syncEvents, i); !_syncEvents.empty()) {
+            addSyncEvents(std::move(event), syncEvent);
+            continue;
         }
 
         add(std::move(event));
@@ -77,6 +84,17 @@ uint32_t MemoryModel::add(MemoryEvent e) {
 
     _events.push_back(std::move(e));
     return _events.back().id;
+}
+
+void MemoryModel::addSyncEvents(MemoryEvent e, llvm::ArrayRef<SyncEvent> events) {
+    for (const SyncEvent &s : events) {
+        MemoryEvent lib = e;
+        lib.kind = EventKind::LIB;
+
+        // TODO: atomics
+
+        _syncOf[&s] = add(std::move(lib));
+    }
 }
 
 /*
@@ -136,8 +154,8 @@ void MemoryModel::addEdge(MemoryEdge e) {
     if (!_seenEdges.insert({e.from, e.to, e.rel}).second)
         return;
 
+    llvm::errs() << "Edge: " << e.from << " -> " << e.to << "\n";
     if (e.rel == Relations::PO) {
-        llvm::errs() << "Edge: " << e.from << " -> " << e.to << "\n";
         _programOrder[e.from].push_back(e.to);
     }
     _edges.push_back(e);
@@ -181,6 +199,17 @@ void MemoryModel::buildProgramOrder() {
 
         for (auto [f, back] : getNextEvents(t.id, entry))
             addEdge({_startEvents[t.id], f, Relations::PO});
+    }
+}
+
+void MemoryModel::buildSynchronizesWith() {
+    for (const SyncEvent &s : _syncEvents) {
+        if (s.kind == Event::THREAD_SPAWN) {
+            for (uint32_t t : _tr.getSpawnedAt(s.instr)) {
+                llvm::errs() << "sw edge" << "\n";
+                addEdge({_syncOf.lookup(&s), _startEvents[t], Relations::SW});
+            }
+        }
     }
 }
 

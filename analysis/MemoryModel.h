@@ -5,6 +5,7 @@
 #include "program/OperationSummary.h"
 #include "analysis/ThreadResolver.h"
 #include "andersen/PointsToAnalysis.h"
+#include "llvm/ADT/ArrayRef.h"
 #include "llvm/ADT/SmallVector.h"
 #include "llvm/ADT/SparseBitVector.h"
 #include "llvm/Support/AtomicOrdering.h"
@@ -35,7 +36,8 @@ enum class EventKind : uint8_t {
     RMW,
     FENCE,
     START,
-    EXIT
+    EXIT,
+    LIB,
 };
 
 struct MemoryEvent {
@@ -67,9 +69,12 @@ private:
     void identifyEvents();
 
     uint32_t add(MemoryEvent e);
+    void addSyncEvents(MemoryEvent e, llvm::ArrayRef<SyncEvent> events);
+
     void addEdge(MemoryEdge e);
 
     void buildProgramOrder();
+    void buildSynchronizesWith();
 
     llvm::SparseBitVector<> getAccessLocations(const llvm::Value*, llvm::Type*) const;
     llvm::SmallVector<uint32_t, 4> getCallerContinuations(const Thread &, uint32_t) const;
@@ -87,6 +92,8 @@ private:
 
     llvm::DenseMap<uint32_t, std::vector<uint32_t>> _writers;
     llvm::DenseMap<uint32_t, std::vector<uint32_t>> _readers;
+
+    llvm::DenseMap<const SyncEvent *, uint32_t> _syncOf;
 
     std::vector<uint32_t> _startEvents;
     std::vector<uint32_t> _exitEvents;
