@@ -115,3 +115,9 @@ llvm::ArrayRef<Thread> ThreadResolver::getAllThreads() const {
 const CallGraph& ThreadResolver::getCallGraph() const {
     return _callGraph;
 }
+
+llvm::ArrayRef<uint32_t> ThreadResolver::getSpawnedAt(uint32_t site) const {
+    auto it = _childrenAt.find(site);
+    if (it == _childrenAt.end()) return {};
+    return it->second;
+}

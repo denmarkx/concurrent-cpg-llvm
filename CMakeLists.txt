@@ -37,6 +37,7 @@ set(SOURCES
     program/OperationSummary.cxx
     program/CallGraph.cxx
     analysis/ThreadResolver.cxx
+    analysis/SyncModel.cxx
     analysis/MemoryModel.cxx
 )
 

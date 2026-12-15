@@ -4,11 +4,13 @@
 #include "llvm/ADT/SmallVector.h"
 #include "llvm/ADT/SparseBitVector.h"
 
-MemoryModel::MemoryModel(const ProgramAnalysis &P, PointsToAnalysis &PTA, const ThreadResolver &TR, const OperationIndex &S) :
+MemoryModel::MemoryModel(const ProgramAnalysis &P, PointsToAnalysis &PTA, const ThreadResolver &TR, const OperationIndex &S,
+    const std::vector<SyncEvent> &syncEvents) :
     _p(P),
     _pta(PTA),
     _tr(TR),
     _s(S),
+    _syncEvents(syncEvents),
     _startEvents(TR.getAllThreads().size(), ~0u),
     _exitEvents(TR.getAllThreads().size(), ~0u),
     _firstInstrAt(P.getInstructions().size(), ~0u)
@@ -180,4 +182,21 @@ void MemoryModel::buildProgramOrder() {
         for (auto [f, back] : getNextEvents(t.id, entry))
             addEdge({_startEvents[t.id], f, Relations::PO});
     }
+}
+
+std::vector<uint32_t> MemoryModel::getAtomicLocations() const {
+    llvm::SparseBitVector<> pts;
+
+    for (const MemoryEvent &e : _events) {
+        if (e.kind != EventKind::READ &&
+            e.kind != EventKind::WRITE &&
+            e.kind != EventKind::RMW)
+            continue;
+        pts |= e.locations;
+    }
+
+    std::vector<uint32_t> out;
+    for (uint32_t loc : pts)
+        out.push_back(loc);
+    return out;
 }

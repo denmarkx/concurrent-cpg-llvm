@@ -1,5 +1,6 @@
 #pragma once
 
+#include "analysis/SyncModel.h"
 #include "program/ProgramAnalysis.h"
 #include "program/OperationSummary.h"
 #include "analysis/ThreadResolver.h"
@@ -55,7 +56,8 @@ struct MemoryEdge {
 
 class MemoryModel {
 public:
-    MemoryModel(const ProgramAnalysis &P, PointsToAnalysis &PTA, const ThreadResolver &TR, const OperationIndex &S);
+    MemoryModel(const ProgramAnalysis &P, PointsToAnalysis &PTA, const ThreadResolver &TR, const OperationIndex &S,
+        const std::vector<SyncEvent> &syncEvents);
     void run();
 
     template <class F>
@@ -72,6 +74,7 @@ private:
     llvm::SparseBitVector<> getAccessLocations(const llvm::Value*, llvm::Type*) const;
     llvm::SmallVector<uint32_t, 4> getCallerContinuations(const Thread &, uint32_t) const;
     llvm::SmallVector<std::pair<uint32_t, bool>, 4> getNextEvents(uint32_t tId, llvm::ArrayRef<uint32_t> starts) const;
+    std::vector<uint32_t> getAtomicLocations() const;
 
 private:
     const ProgramAnalysis &_p;
@@ -80,6 +83,7 @@ private:
     const OperationIndex &_s;
 
     std::vector<MemoryEvent> _events;
+    const std::vector<SyncEvent>& _syncEvents;
 
     llvm::DenseMap<uint32_t, std::vector<uint32_t>> _writers;
     llvm::DenseMap<uint32_t, std::vector<uint32_t>> _readers;

@@ -1,4 +1,5 @@
 #include "analysis/MemoryModel.h"
+#include "analysis/SyncModel.h"
 #include "analysis/ThreadResolver.h"
 #include "andersen/PointsToAnalysis.h"
 #include "parsing/GraphParserPass.h"
@@ -57,10 +58,12 @@ int main() {
         llvm::errs() << "routines = " << s.routines[0]->getName() << "\n";
     }
 
+    std::vector<SyncEvent> syncEvents = buildSyncEvents(analysis, _pts, index);
+
     ThreadResolver res(analysis, _pts, index);
     res.run();
 
-    MemoryModel memory(analysis, _pts, res, index);
+    MemoryModel memory(analysis, _pts, res, index, syncEvents);
     memory.run();
 
     // Neo4jBuilder builder = Neo4jBuilder("neo4j", "00000000");

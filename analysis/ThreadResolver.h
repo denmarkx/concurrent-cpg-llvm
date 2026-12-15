@@ -61,6 +61,7 @@ public:
     llvm::SmallVector<uint32_t, 2> getThreadsExecuting(uint32_t instrId) const;
 
     llvm::ArrayRef<Thread> getAllThreads() const;
+    llvm::ArrayRef<uint32_t> getSpawnedAt(uint32_t site) const;
 
 private:
     llvm::SmallVector<uint32_t, 2> routines(const SpawnInfo &sp);

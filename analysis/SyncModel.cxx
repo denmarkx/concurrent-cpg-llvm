@@ -1,0 +1,74 @@
+#include "SyncModel.h"
+#include "andersen/PointsToAnalysis.h"
+#include "program/OperationSummary.h"
+#include "llvm/ADT/STLExtras.h"
+#include "llvm/ADT/SmallVector.h"
+#include "llvm/IR/InstrTypes.h"
+
+static llvm::SparseBitVector<> resolveArg(const PointsToAnalysis &pta, const llvm::CallBase &cb, ArgRef r) {
+    if (r.index >= cb.arg_size())
+        return {};
+
+    const llvm::SparseBitVector<> &p = pta.ptsOf(cb.getArgOperand(r.index));
+    if (!r.deref)
+        return p;
+
+    llvm::SparseBitVector<> out;
+    for (uint32_t l : p) {
+        uint32_t f = pta.findLoc(pta.locs[l].objectId, pta.locs[l].offset + *r.deref);
+        if (f != ~0u)
+            out |= pta.contentsOf(f);
+    }
+    return out;
+}
+
+static llvm::SparseBitVector<> handleLocations(const PointsToAnalysis &pta, const SyncEvent &e, const llvm::CallBase &cb) {
+    const Operation &p = *e.op;
+    if (e.kind == Event::THREAD_SPAWN) {
+        if (p[Role::HANDLE_OUT])
+            return resolveArg(pta, cb, *p[Role::HANDLE_OUT]);
+    }
+    return {};
+}
+
+std::vector<SyncEvent> buildSyncEvents(const ProgramAnalysis &p, const PointsToAnalysis &pta, const OperationIndex &s) {
+    std::vector<SyncEvent> out;
+
+    for (uint32_t i=0; i < p.getInstructions().size(); i++) {
+        const llvm::CallBase *cb = llvm::dyn_cast<llvm::CallBase>(p.getInstructions()[i]);
+        if (!cb) continue;
+
+
+        const Operation *o = s.lookup(*cb->getFunction());
+        if (o) continue;
+
+        llvm::SmallVector<const Operation*, 2> operations;
+        for (const llvm::Function *f : pta.callTgts.lookup(i)) {
+            llvm::errs() << f->getName() << "\n";
+            if (const Operation *p = s.lookup(*f)) 
+                operations.push_back(p);
+        }
+
+        for (const Operation* p : operations) {
+            SyncEvent e{i, p->event, p};
+
+            e.locations = handleLocations(pta, e, *cb);
+            out.push_back(std::move(e));
+        }
+    }
+
+    llvm::errs() << out.size() << "\n";
+    return out;
+}
+
+llvm::ArrayRef<SyncEvent> getEventsAt(llvm::ArrayRef<SyncEvent> events, uint32_t i) {
+    auto low = llvm::partition_point(events, [&](const SyncEvent &e) {
+        return e.instr < i;
+    });
+
+    auto high = std::find_if(low, events.end(), [&](const SyncEvent &e) {
+        return e.instr != i;
+    });
+
+    return llvm::ArrayRef<SyncEvent>(low, high);
+}
