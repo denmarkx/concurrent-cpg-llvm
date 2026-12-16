@@ -65,6 +65,64 @@ void ThreadResolver::discover() {
             }
         }
     }
+
+    auto cplus = [&](Count a, Count b){
+        if (a == Count::Zero)
+            return b;
+        if (b == Count::Zero)
+            return a;
+        return Count::W;
+    };
+
+    auto cx = [&](Count a, Count b){
+        if (a == Count::Zero || b == Count::Zero)
+            return Count::Zero;
+
+        return (a == Count::One && b == Count::One) ?
+            Count::One : Count::W;
+    };
+
+    bool changed = 1;
+    while (changed) {
+        changed = 0;
+
+        for (Thread &t : _threads) {
+            std::vector<Count> next(_p.getFunctions().size(), Count::Zero);
+
+            for (uint32_t e : t.entries) {
+                next[e] = cplus(next[e], t.m);
+            }
+
+            for (const std::vector<uint32_t> &scc : _callGraph.sccsCallersFirst()) {
+                Count in = Count::Zero;
+                for (uint32_t f : scc) {
+                    in = cplus(in, next[f]);
+                    llvm::errs() << in << "\n";
+                }
+
+                if (in == Count::Zero)
+                    continue; // never reached by t
+
+                for (uint32_t f : scc) {
+                    for (const CallEdge &e : _callGraph.edgesFrom(f)) {
+                        if (e.viaPrimitive)
+                            continue;
+
+                        if (_callGraph.sccOf(e.callee) == _callGraph.sccOf(f))
+                            continue;
+
+                        next[e.callee] = cplus(next[e.callee], cx(next[f], Count::Zero));
+                    }
+                }
+            }
+
+            if (next != t.exec) {
+                t.exec = std::move(next);
+                llvm::errs() << "c=1\n";
+                changed = 1;
+            }
+        }
+    }
 }
 
 llvm::SmallVector<uint32_t, 2> ThreadResolver::routines(const SpawnInfo &sp) {
