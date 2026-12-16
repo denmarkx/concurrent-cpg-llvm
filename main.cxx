@@ -1,3 +1,4 @@
+#include "analysis/Lockset.h"
 #include "analysis/MemoryModel.h"
 #include "analysis/SyncModel.h"
 #include "analysis/ThreadResolver.h"
@@ -62,6 +63,9 @@ int main() {
 
     ThreadResolver res(analysis, _pts, index);
     res.run();
+
+    Lockset ls(analysis, _pts, res, syncEvents);
+    ls.run();
 
     MemoryModel memory(analysis, _pts, res, index, syncEvents);
     memory.run();
