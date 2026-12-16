@@ -98,6 +98,9 @@ uint32_t MemoryModel::add(MemoryEvent e) {
         for (uint32_t l : e.locations)
             _readers[l].push_back(e.id);
 
+    llvm::errs() << "event[" << _events.size() << ", kind=" << (unsigned int)e.kind << "] = " << e.instr << "\n";
+    if (e.instr != ~0u)
+        llvm::errs() << "\te.instr = " << *_p.getInstructions()[e.instr] << "\n";
     _events.push_back(std::move(e));
     return _events.back().id;
 }
@@ -380,6 +383,8 @@ bool MemoryModel::dominatesInThread(uint32_t t, uint32_t f, uint32_t instrA, uin
 
 llvm::SparseBitVector<> MemoryModel::reachableFrom(uint32_t t, uint32_t s) const {
     auto [it, fresh] = _reachCache.try_emplace({t, s});
+    llvm::errs() << "383\n";
+    llvm::errs() << "reachableFrom(t = " << t << ", s = " << s << "\n";
     if (fresh)
         forICFGSuccessors(_tr.getAllThreads()[t], s, [&](uint32_t n) {
             it->second |= bfs(_tr.getAllThreads()[t], n, nullptr);
@@ -433,8 +438,10 @@ std::optional<HBState> MemoryModel::searchHB(uint32_t threadA, uint32_t eventA, 
 
 // NOTE: technically this is the actual public API for HB
 bool MemoryModel::mustHappenBeforeInstr(uint32_t instrA, uint32_t instrB) const {
-    uint32_t eventA = _startEvents[instrA];
-    uint32_t eventB = _startEvents[instrB];
+    uint32_t eventA = _firstInstrAt[instrA];
+    uint32_t eventB = _firstInstrAt[instrB];
+    llvm::errs() << "eventA = " << eventA << "\n";
+    llvm::errs() << "eventB = " << eventB << "\n";
     return eventA != ~0u && eventB != ~0u && mustHappenBeforeEvent(eventA, eventB);
 }
 
