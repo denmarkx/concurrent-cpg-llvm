@@ -39,6 +39,7 @@ set(SOURCES
     analysis/ThreadResolver.cxx
     analysis/SyncModel.cxx
     analysis/MemoryModel.cxx
+    analysis/Lockset.cxx
 )
 
 add_library(CCPG_A STATIC ${SOURCES})

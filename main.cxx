@@ -2,6 +2,7 @@
 #include "analysis/MemoryModel.h"
 #include "analysis/SyncModel.h"
 #include "analysis/ThreadResolver.h"
+#include "analysis/RaceCandidates.h"
 #include "andersen/PointsToAnalysis.h"
 #include "parsing/GraphParserPass.h"
 #include "parsing/Neo4jBuilder.h"
@@ -69,6 +70,8 @@ int main() {
 
     MemoryModel memory(analysis, _pts, res, index, syncEvents);
     memory.run();
+
+    findRaces(analysis, _pts, ls.getAccesses(), memory);
 
     // Neo4jBuilder builder = Neo4jBuilder("neo4j", "00000000");
     // builder.persist(*nodeMgr, *subgraphMgr);
