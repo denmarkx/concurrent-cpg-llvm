@@ -8,10 +8,13 @@
 #include <array>
 #include <vector>
 
+struct Thread;
+
 enum class SyncKind {
     NO_SYNC,
     SPAWN,
     ATOMIC,
+    JOIN,
 };
 
 struct SyncEvent {
@@ -23,6 +26,7 @@ struct SyncEvent {
 
 std::vector<SyncEvent> buildSyncEvents(const ProgramAnalysis &p, const PointsToAnalysis &pta, const OperationIndex &s);
 llvm::ArrayRef<SyncEvent> getEventsAt(llvm::ArrayRef<SyncEvent> events, uint32_t i);
+bool mayJoin(const SyncEvent &join, const Thread &t);
 
 template <typename E>
 constexpr auto to_idx(E e) {
@@ -32,6 +36,7 @@ constexpr auto to_idx(E e) {
 constexpr auto PrimitiveToSyncKind = []() {
     std::array<SyncKind, to_idx(Event::COUNT)> map{};
     map[to_idx(Event::THREAD_SPAWN)] = SyncKind::SPAWN;
+    map[to_idx(Event::THREAD_JOIN)] = SyncKind::JOIN;
     return map;
 }();
 

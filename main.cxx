@@ -62,7 +62,7 @@ int main() {
 
     std::vector<SyncEvent> syncEvents = buildSyncEvents(analysis, _pts, index);
 
-    ThreadResolver res(analysis, _pts, index);
+    ThreadResolver res(analysis, _pts, index, syncEvents);
     res.run();
 
     Lockset ls(analysis, _pts, res, syncEvents);

@@ -1,4 +1,5 @@
 #include "SyncModel.h"
+#include "analysis/ThreadResolver.h"
 #include "andersen/PointsToAnalysis.h"
 #include "program/OperationSummary.h"
 #include "llvm/ADT/STLExtras.h"
@@ -28,6 +29,16 @@ static llvm::SparseBitVector<> handleLocations(const PointsToAnalysis &pta, cons
         if (p[Role::HANDLE_OUT])
             return resolveArg(pta, cb, *p[Role::HANDLE_OUT]);
     }
+
+    // Everything that follows is technically a join or anything that accepts some handle.
+    if (!p[Role::HANDLE_IN] || p[Role::HANDLE_IN]->index >= cb.arg_size())
+        return {};
+
+    if (auto *load = llvm::dyn_cast<llvm::LoadInst>(
+        cb.getArgOperand(p[Role::HANDLE_IN]->index)->stripPointerCasts())) {
+        return pta.ptsOf(load->getPointerOperand());
+    }
+
     return {};
 }
 
@@ -71,4 +82,8 @@ llvm::ArrayRef<SyncEvent> getEventsAt(llvm::ArrayRef<SyncEvent> events, uint32_t
     });
 
     return llvm::ArrayRef<SyncEvent>(low, high);
+}
+
+bool mayJoin(const SyncEvent &join, const Thread &t) {
+    return join.locations.intersects(t.handleLocs);
 }

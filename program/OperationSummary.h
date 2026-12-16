@@ -12,11 +12,13 @@
 enum class Event : uint8_t {
     NONE,
     THREAD_SPAWN,
+    THREAD_JOIN,
     COUNT,
 };
 
 enum Role : uint8_t {
     HANDLE_OUT,
+    HANDLE_IN,
     ENTRY,
     DATA,
     COUNT,
@@ -52,6 +54,7 @@ private:
     inline std::optional<Role> role_from_str(llvm::StringRef str) {
         return llvm::StringSwitch<std::optional<Role>>(str)
             .Case("handle_out", Role::HANDLE_OUT)
+            .Case("handle_in", Role::HANDLE_IN)
             .Case("entry", Role::ENTRY)
             .Case("data", Role::DATA)
             .Default(std::nullopt);

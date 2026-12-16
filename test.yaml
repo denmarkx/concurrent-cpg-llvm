@@ -3,3 +3,6 @@
   handle_out: 0
   entry: 2
   data: 3
+- symbol: pthread_join
+  event: 2
+  handle_in: 0

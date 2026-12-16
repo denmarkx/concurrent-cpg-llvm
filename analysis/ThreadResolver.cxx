@@ -1,11 +1,12 @@
 #include "analysis/ThreadResolver.h"
+#include "analysis/SyncModel.h"
 #include "andersen/PointsToAnalysis.h"
 #include "llvm/ADT/BitVector.h"
 #include "llvm/ADT/SmallVector.h"
 #include <deque>
 
-ThreadResolver::ThreadResolver(const ProgramAnalysis &P, PointsToAnalysis &PTA, const OperationIndex &S) :
-    _p(P), _pta(PTA), _s(S) {}
+ThreadResolver::ThreadResolver(const ProgramAnalysis &P, PointsToAnalysis &PTA, const OperationIndex &S, const std::vector<SyncEvent> &syncEvents) :
+    _p(P), _pta(PTA), _s(S), _syncEvents(syncEvents) {}
 
 void ThreadResolver::run() {
     buildCallGraph();
@@ -152,6 +153,13 @@ Thread ThreadResolver::makeChild(uint32_t parent, uint32_t site, uint32_t routin
     };
 
     t.exec.assign(_p.getFunctions().size(), Count::Zero);
+
+    for (const SyncEvent &e : getEventsAt(_syncEvents, site)) {
+        if (e.kind == SyncKind::SPAWN) {
+            llvm::errs() << "\tsetting handlelocs.\n";
+            t.handleLocs |= e.locations;
+        }
+    }
     return t;
 }
 
@@ -178,4 +186,17 @@ llvm::ArrayRef<uint32_t> ThreadResolver::getSpawnedAt(uint32_t site) const {
     auto it = _childrenAt.find(site);
     if (it == _childrenAt.end()) return {};
     return it->second;
+}
+
+llvm::SmallVector<uint32_t, 2> ThreadResolver::getJoinedAt(uint32_t join) const {
+    llvm::SmallVector<uint32_t, 2> out;
+    for (const SyncEvent &e : getEventsAt(_syncEvents, join)) {
+        if (e.kind == SyncKind::JOIN) {
+            for (const Thread &t : _threads) {
+                if (t.site != ~0u && mayJoin(e, t))
+                    out.push_back(t.id);
+            }
+        }
+    }
+    return out;
 }

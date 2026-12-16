@@ -1,9 +1,11 @@
 #pragma once
 
+#include "analysis/SyncModel.h"
 #include "program/ProgramAnalysis.h"
 #include "program/OperationSummary.h"
 #include "program/CallGraph.h"
 #include "andersen/PointsToAnalysis.h"
+#include "llvm/ADT/SparseBitVector.h"
 
 #include <vector>
 
@@ -49,11 +51,18 @@ struct Thread {
     Count m;
     std::vector<Count> exec;
     std::vector<uint32_t> entries;
+
+    llvm::SparseBitVector<> handleLocs;
 };
 
 class ThreadResolver {
 public:
-    ThreadResolver(const ProgramAnalysis &P, PointsToAnalysis &PTA, const OperationIndex &S);
+    ThreadResolver(
+        const ProgramAnalysis &P,
+        PointsToAnalysis &PTA,
+        const OperationIndex &S,
+        const std::vector<SyncEvent> &syncEvents
+    );
     
     void run();
 
@@ -62,6 +71,8 @@ public:
 
     llvm::ArrayRef<Thread> getAllThreads() const;
     llvm::ArrayRef<uint32_t> getSpawnedAt(uint32_t site) const;
+    llvm::SmallVector<uint32_t, 2> getJoinedAt(uint32_t join) const;
+
 
 private:
     llvm::SmallVector<uint32_t, 2> routines(const SpawnInfo &sp);
@@ -75,6 +86,7 @@ private:
     const ProgramAnalysis &_p;
     const PointsToAnalysis &_pta;
     const OperationIndex &_s;
+    const std::vector<SyncEvent> &_syncEvents;
 
     CallGraph _callGraph{0};
 
