@@ -49,9 +49,9 @@ std::vector<SyncEvent> buildSyncEvents(const ProgramAnalysis &p, const PointsToA
         const llvm::CallBase *cb = llvm::dyn_cast<llvm::CallBase>(p.getInstructions()[i]);
         if (!cb) continue;
 
-
-        const Operation *o = s.lookup(*cb->getFunction());
-        if (o) continue;
+        // TODO
+        // const Operation *o = s.lookup(*cb->getFunction());
+        // if (o) continue;
 
         llvm::SmallVector<const Operation*, 2> operations;
         for (const llvm::Function *f : pta.callTgts.lookup(i)) {
@@ -68,7 +68,7 @@ std::vector<SyncEvent> buildSyncEvents(const ProgramAnalysis &p, const PointsToA
         }
     }
 
-    llvm::errs() << out.size() << "\n";
+    llvm::errs() << "buildsyncevents out size = " << out.size() << "\n";
     return out;
 }
 

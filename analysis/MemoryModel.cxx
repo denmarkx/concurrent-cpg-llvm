@@ -3,6 +3,7 @@
 //  - but instead of treating mutexes as acq/rel i think LSA might be better to do.
 
 #include "MemoryModel.h"
+#include "analysis/SyncModel.h"
 #include "analysis/ThreadResolver.h"
 #include "andersen/PointsToAnalysis.h"
 #include "program/CallGraph.h"
@@ -32,6 +33,7 @@ void MemoryModel::run() {
 }
 
 void MemoryModel::identifyEvents() {
+    llvm::errs() << "_syncEvents size = " << _syncEvents.size() << "\n";
     for (uint32_t i=0; i < _p.getInstructions().size(); i++) {
         const llvm::Instruction *instr = _p.getInstructions()[i];
 
@@ -55,7 +57,8 @@ void MemoryModel::identifyEvents() {
             event.locations = getAccessLocations(store->getPointerOperand(), store->getValueOperand()->getType());
         }
 
-        else if (auto syncEvent = getEventsAt(_syncEvents, i); !_syncEvents.empty()) {
+        else if (auto syncEvent = getEventsAt(_syncEvents, i); !syncEvent.empty()) {
+            llvm::errs() << "sync at i=" << i << " size=" << syncEvent.size() << "\n";
             addSyncEvents(std::move(event), syncEvent);
             continue;
         }
@@ -232,6 +235,14 @@ void MemoryModel::buildSynchronizesWith() {
                 addEdge({_syncOf.lookup(&s), _startEvents[t], Relations::SW});
             }
         }
+
+        if (s.kind == SyncKind::JOIN) {
+            llvm::errs() << "!!!!!!!!s.kind == join\n";
+            for (uint32_t t : _tr.getJoinedAt(s.instr)) {
+                llvm::errs() << "join sw edge\n";
+                addEdge({_exitEvents[t], _syncOf.lookup(&s), Relations::SW});
+            }
+        }
     }
 }
 
@@ -346,6 +357,8 @@ uint32_t MemoryModel::getAcquireFor(uint32_t r) const {
  * a precedes b on thread t.
 */
 bool MemoryModel::happensBefore(uint32_t a, uint32_t b, uint32_t t) const {
+    if (_events[a].kind == EventKind::START || _events[b].kind == EventKind::EXIT) return true;
+    if (_events[a].kind == EventKind::EXIT || _events[b].kind == EventKind::START) return false;
     return !reachableFrom(t, _events[b].instr).test(_events[a].instr);
 }
 
@@ -353,6 +366,11 @@ bool MemoryModel::happensBefore(uint32_t a, uint32_t b, uint32_t t) const {
  * a precedes b on thread t.
 */
 bool MemoryModel::happensAfter(uint32_t a, uint32_t b, uint32_t t) const {
+    if (_events[a].kind == EventKind::START) return true;
+
+    if (_events[a].instr == ~0u || _events[b].instr == ~0u)
+        return false;
+
     return dominatesInThread(t, _p.getFunctionByInstrId(_events[a].instr), 
         _events[a].instr, _events[b].instr, 8); // XXX: depth 8 for now
 }
@@ -397,9 +415,12 @@ llvm::SparseBitVector<> MemoryModel::reachableFrom(uint32_t t, uint32_t s) const
 */
 std::optional<HBState> MemoryModel::searchHB(uint32_t threadA, uint32_t eventA, uint32_t threadB, uint32_t eventB, llvm::DenseMap<HBState, HBPredecessor> *preds) const {
     // a. No thread boundary crossed, so our state is hb(a, b).
+    llvm::errs() << "searchHB eventA = " << eventA << "\n";
+    llvm::errs() << "searchHB eventB = " << eventB << "\n\n";
     if (threadA == threadB && happensBefore(eventA, eventB, threadA))
         return HBState{threadA, eventA};
 
+    llvm::errs() << "init stack: " << threadA << ", " << eventA << "\n";
     llvm::SmallVector<HBState, 16> stack{{threadA, eventA}};
     llvm::DenseSet<HBState> seen;
 
@@ -423,9 +444,12 @@ std::optional<HBState> MemoryModel::searchHB(uint32_t threadA, uint32_t eventA, 
             uint32_t single = _events[e.to].threads.size() == 1 ? _events[e.to].threads[0] : ~0u;
 
             // c. check if the event that we entered the current thread happens before the source
+            llvm::errs() << "entered = " << entered << "\n";
+            llvm::errs() << "e.from = " << e.from << "\n";
             if (single == ~0u || !happensBefore(entered, e.from, t))
                 continue;
 
+            llvm::errs() << "pushing onto stack {..., e.to = " << e.to << "\n"; 
             stack.push_back({single, e.to});
 
             if (preds)

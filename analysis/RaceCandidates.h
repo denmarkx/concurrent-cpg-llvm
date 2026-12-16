@@ -48,7 +48,7 @@ inline std::vector<RaceCandidate> findRaces(const ProgramAnalysis &p, const Poin
                 const Access &b = acc[idx[j]];
 
                 llvm::errs() << "a instr = " << a.instr << "\n";
-                llvm::errs() << "b instr = " << a.instr << "\n";
+                llvm::errs() << "b instr = " << b.instr << "\n";
 
                 llvm::errs() << "a = " << *p.getInstructions()[a.instr] << "\n";
                 llvm::errs() << "b = " << *p.getInstructions()[b.instr] << "\n";

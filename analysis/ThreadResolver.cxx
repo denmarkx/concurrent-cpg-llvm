@@ -35,6 +35,7 @@ void ThreadResolver::discover() {
     Thread main{};
     const llvm::Function *f = _p.m->getFunction("main");
     main.entries.push_back(_p.getFuncId(f));
+    main.m = Count::One;
     llvm::errs() << "main entries = " << _p.getFuncId(f) << "\n";
     main.exec.assign(_p.getFunctions().size(), Count::Zero);
     _threads.push_back(main);
@@ -60,9 +61,12 @@ void ThreadResolver::discover() {
                 if (!fresh)
                     continue;
 
+                uint32_t newId = _threads.size();
+                it->second = newId;
+
                 _threads.push_back(makeChild(tId, sp.site, r, k));
-                _childrenAt[sp.site].push_back(it->second);
-                work.push_back(it->second);
+                _childrenAt[sp.site].push_back(newId);
+                work.push_back(newId);
             }
         }
     }
