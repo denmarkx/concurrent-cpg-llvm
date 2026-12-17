@@ -88,3 +88,16 @@ bool ProgramAnalysis::isDomBackEdge(uint32_t fromInstId, uint32_t toInstId) cons
         _blocks[_blockOf[fromInstId]].bb
     );
 }
+
+const BlockInfo& ProgramAnalysis::getBlock(uint32_t blockId) const {
+    return _blocks[blockId];
+}
+
+uint32_t ProgramAnalysis::getBlock(const llvm::BasicBlock *block) const {
+    return _block2Id.lookup(block);
+}
+
+unsigned int ProgramAnalysis::getNumBlocks() const {
+    return _blocks.size();
+}
+

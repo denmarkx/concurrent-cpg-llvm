@@ -6,3 +6,9 @@
 - symbol: pthread_join
   event: 2
   handle_in: 0
+- symbol: pthread_mutex_lock
+  event: 3
+  object: 0
+- symbol: pthread_mutex_unlock
+  event: 4
+  object: 0

@@ -30,7 +30,10 @@ public:
     uint32_t getInstrId(const llvm::Instruction *inst) const;
     uint32_t getFuncId(const llvm::Function *f) const;
     uint32_t getFunctionByInstrId(uint32_t instrId) const;
+    uint32_t getBlock(const llvm::BasicBlock*) const;
+    unsigned int getNumBlocks() const;
 
+    const BlockInfo &getBlock(uint32_t blockId) const;
     const std::vector<FunctionInfo>& getFunctions() const;
     const std::vector<const llvm::Instruction*>& getInstructions() const;
 

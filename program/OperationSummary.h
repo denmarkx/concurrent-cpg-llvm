@@ -13,6 +13,8 @@ enum class Event : uint8_t {
     NONE,
     THREAD_SPAWN,
     THREAD_JOIN,
+    MUTEX_LOCK,
+    MUTEX_UNLOCK,
     COUNT,
 };
 
@@ -21,6 +23,7 @@ enum Role : uint8_t {
     HANDLE_IN,
     ENTRY,
     DATA,
+    OBJECT,
     COUNT,
 };
 
@@ -57,6 +60,7 @@ private:
             .Case("handle_in", Role::HANDLE_IN)
             .Case("entry", Role::ENTRY)
             .Case("data", Role::DATA)
+            .Case("object", Role::OBJECT)
             .Default(std::nullopt);
     }
 

@@ -15,6 +15,8 @@ enum class SyncKind {
     SPAWN,
     ATOMIC,
     JOIN,
+    LOCK,
+    UNLOCK,
 };
 
 struct SyncEvent {
@@ -22,6 +24,7 @@ struct SyncEvent {
     SyncKind kind;
     const Operation *op;
     llvm::SparseBitVector<> locations;
+    uint32_t lockLocation = ~0u;
 };
 
 std::vector<SyncEvent> buildSyncEvents(const ProgramAnalysis &p, const PointsToAnalysis &pta, const OperationIndex &s);
@@ -37,6 +40,8 @@ constexpr auto PrimitiveToSyncKind = []() {
     std::array<SyncKind, to_idx(Event::COUNT)> map{};
     map[to_idx(Event::THREAD_SPAWN)] = SyncKind::SPAWN;
     map[to_idx(Event::THREAD_JOIN)] = SyncKind::JOIN;
+    map[to_idx(Event::MUTEX_LOCK)] = SyncKind::LOCK;
+    map[to_idx(Event::MUTEX_UNLOCK)] = SyncKind::UNLOCK;
     return map;
 }();
 
