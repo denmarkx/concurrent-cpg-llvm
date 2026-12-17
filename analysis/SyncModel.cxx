@@ -63,7 +63,10 @@ std::vector<SyncEvent> buildSyncEvents(const ProgramAnalysis &p, const PointsToA
         for (const Operation* p : operations) {
             SyncEvent e{i, getSyncKind(p->event), p};
 
-            e.locations = handleLocations(pta, e, *cb);
+            if (e.kind == SyncKind::SPAWN || e.kind == SyncKind::JOIN)
+                e.locations = handleLocations(pta, e, *cb);
+            else if (const std::optional<ArgRef> &r = (*p)[Role::OBJECT])
+                e.locations = resolveArg(pta, *cb, *r);
             out.push_back(std::move(e));
         }
     }
