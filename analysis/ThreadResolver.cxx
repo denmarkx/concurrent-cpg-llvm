@@ -26,8 +26,9 @@ void ThreadResolver::buildCallGraph() {
             llvm::errs() << "addedge\n";
             _callGraph.addEdge(_p.getFunctionByInstrId(site), _p.getFuncId(f), site, _s.lookup(*f) != nullptr);
         }
-        _callGraph.finish();
     }
+
+    _callGraph.finish();
 }
 
 void ThreadResolver::discover() {
