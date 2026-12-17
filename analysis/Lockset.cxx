@@ -76,7 +76,7 @@ void Lockset::run() {
 
                 auto st = _stateBeforeInstr.find(e.site);
                 if (st != _stateBeforeInstr.end())
-                    converge(_stateBeforeInstr[e.callee], st->second.must, st->second.may);
+                    converge(_entryState[e.callee], st->second.must, st->second.may);
             }
         }
     }
