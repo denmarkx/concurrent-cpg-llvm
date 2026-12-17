@@ -54,7 +54,10 @@ void Lockset::run() {
 
     for (auto it = sccs.rbegin(); it != sccs.rend(); it++) {
         const std::vector<uint32_t> &scc = *it;
-        _summaries[scc[0]] = summarize(scc[0]);
+        if (!cg.isRecursive(scc[0])) {
+            _summaries[scc[0]] = summarize(scc[0]);
+            continue;
+        }
     }
 
     // top down first
