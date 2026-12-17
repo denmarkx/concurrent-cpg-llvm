@@ -21,7 +21,7 @@ int main() {
     llvm::LLVMContext ctx;
     llvm::SMDiagnostic error;
     
-    std::unique_ptr<llvm::Module> module = llvm::parseIRFile("files/spawn_join_loop.ll", error, ctx);
+    std::unique_ptr<llvm::Module> module = llvm::parseIRFile("files/recursive_thread.ll", error, ctx);
 
     if (!module) {
         error.print("", llvm::errs());

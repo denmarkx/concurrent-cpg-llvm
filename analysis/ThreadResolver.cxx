@@ -58,6 +58,12 @@ void ThreadResolver::discover() {
                 continue;
 
             for (uint32_t r : routines(sp)) {
+                // if a (site, routine) already exists on the path to main, we fold it into its ancestor.
+                if (uint32_t a = getAncestor(tId, sp.site, r); ~a != 0u) {
+                    _threads[a].recursive = true;
+                    continue;
+                }
+
                 auto [it, fresh] = _byKey.try_emplace(ThreadKey{sp.site, r, tId});
                 if (!fresh)
                     continue;
@@ -113,6 +119,10 @@ void ThreadResolver::discover() {
                 if (in == Count::Zero)
                     continue; // never reached by t
 
+                if (_callGraph.isRecursive(scc[0]))
+                    for (uint32_t f : scc)
+                        next[f] = Count::W;
+
                 for (uint32_t f : scc) {
                     for (const CallEdge &e : _callGraph.edgesFrom(f)) {
                         if (e.viaPrimitive)
@@ -139,7 +149,7 @@ void ThreadResolver::discover() {
 
             Count pntL = cx(_threads[t.parent].exec[_p.getFunctionByInstrId(t.site)],
                 countIfCycle(t.site));
-            Count m = pntL == Count::One ? Count::One : Count::W;
+            Count m = pntL == Count::One && !t.recursive ? Count::One : Count::W;
 
             if (m != t.m) {
                 t.m = m;
@@ -171,6 +181,7 @@ Thread ThreadResolver::makeChild(uint32_t parent, uint32_t site, uint32_t routin
         site,
         parent,
         Count::One,
+        false,
         {},
         {routine}
     };
@@ -222,4 +233,15 @@ llvm::SmallVector<uint32_t, 2> ThreadResolver::getJoinedAt(uint32_t join) const 
         }
     }
     return out;
+}
+
+/*
+ * Nearest thread on path t, parent(t), ..., main at (site, routine)
+*/
+uint32_t ThreadResolver::getAncestor(uint32_t t, uint32_t site, uint32_t routine) const {
+    for (uint32_t a = t; a != ~0u; a = _threads[a].parent) {
+        if (_threads[a].site == site && _threads[a].entries[0] == routine)
+            return a;
+    }
+    return ~0u;
 }

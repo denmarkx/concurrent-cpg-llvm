@@ -49,6 +49,8 @@ struct Thread {
     // m and exec are currently an attempt at an over approximation of thread multiplicity.
     // ..but i have another alternative if this yields too many fps.
     Count m = Count::One;
+    bool recursive = false;
+
     std::vector<Count> exec;
     std::vector<uint32_t> entries;
 
@@ -78,6 +80,7 @@ private:
     llvm::SmallVector<uint32_t, 2> routines(const SpawnInfo &sp);
 
     Thread makeChild(uint32_t parent, uint32_t site, uint32_t routine, uint32_t k);
+    uint32_t getAncestor(uint32_t t, uint32_t site, uint32_t routine) const;
 
     void buildCallGraph();
     void discover();
