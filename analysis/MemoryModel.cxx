@@ -61,6 +61,8 @@ void MemoryModel::identifyEvents() {
             llvm::errs() << "sync at i=" << i << " size=" << syncEvent.size() << "\n";
             addSyncEvents(std::move(event), syncEvent);
             continue;
+        } else {
+            continue;
         }
 
         add(std::move(event));
@@ -130,7 +132,6 @@ llvm::SparseBitVector<> MemoryModel::getAccessLocations(const llvm::Value *ptr, 
         const PtsObj &obj = _pta.objs[_pta.locs[loc].objectId];
 
         uint64_t low = _pta.locs[loc].offset;
-        retval.set(low);
 
         for (auto it = obj.fields.lower_bound(low); it != obj.fields.end() && it->first < low + size; it++) {
             retval.set(it->second);
@@ -414,6 +415,9 @@ llvm::SparseBitVector<> MemoryModel::reachableFrom(uint32_t t, uint32_t s) const
  * Identifies the state that shows that eventA-[HB]->eventB.
 */
 std::optional<HBState> MemoryModel::searchHB(uint32_t threadA, uint32_t eventA, uint32_t threadB, uint32_t eventB, llvm::DenseMap<HBState, HBPredecessor> *preds) const {
+    if (_tr.getAllThreads()[threadA].m == Count::W)
+        return std::nullopt;
+
     // a. No thread boundary crossed, so our state is hb(a, b).
     llvm::errs() << "searchHB eventA = " << eventA << "\n";
     llvm::errs() << "searchHB eventB = " << eventB << "\n\n";
@@ -436,6 +440,10 @@ std::optional<HBState> MemoryModel::searchHB(uint32_t threadA, uint32_t eventA, 
         //    we can acknowledge that every instance of eventB follows an instance of that event
         if (entered != eventA && t == threadB && happensAfter(entered, eventB, threadB))
             return st;
+
+        // Thread with several instances is only entered only through its own start edge..
+        if (t != threadA && _tr.getAllThreads()[t].m == Count::W)
+            continue;
 
         for (uint32_t k : _syncWith[t]) {
             const MemoryEdge &e = _edges[k];

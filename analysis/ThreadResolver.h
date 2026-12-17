@@ -43,12 +43,12 @@ namespace llvm {
 
 struct Thread {
     uint32_t id;
-    uint32_t site;
-    uint32_t parent;
+    uint32_t site = ~0u;
+    uint32_t parent = ~0u;
 
     // m and exec are currently an attempt at an over approximation of thread multiplicity.
     // ..but i have another alternative if this yields too many fps.
-    Count m;
+    Count m = Count::One;
     std::vector<Count> exec;
     std::vector<uint32_t> entries;
 
