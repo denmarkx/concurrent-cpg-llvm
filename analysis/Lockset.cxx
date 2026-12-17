@@ -1,7 +1,16 @@
 #include "Lockset.h"
+#include "analysis/MemoryModel.h"
+#include "analysis/SyncModel.h"
+#include "program/CallGraph.h"
+#include "program/ProgramAnalysis.h"
 #include "llvm/ADT/DenseSet.h"
+#include "llvm/ADT/SparseBitVector.h"
+#include "llvm/IR/CFG.h"
 #include "llvm/IR/DataLayout.h"
+#include "llvm/IR/InstrTypes.h"
 #include "llvm/IR/Instruction.h"
+#include "llvm/IR/Instructions.h"
+#include <deque>
 
 void Accesses::add(Access access, const PointsToAnalysis &pta) {
     uint32_t k = _accesses.size();
@@ -33,11 +42,206 @@ Lockset::Lockset(const ProgramAnalysis &P, const PointsToAnalysis &PTA, const Th
     _p(P),
     _pta(PTA),
     _tr(TR),
-    _events(events)
+    _events(events),
+    _summaries(P.getFunctions().size()),
+    _entryState(P.getFunctions().size()),
+    _blockIn(P.getNumBlocks())
 {}
 
 void Lockset::run() {
+    const CallGraph &cg = _tr.getCallGraph();
+    auto sccs = cg.sccsCallersFirst();
+
+    for (auto it = sccs.rbegin(); it != sccs.rend(); it++) {
+        const std::vector<uint32_t> &scc = *it;
+        _summaries[scc[0]] = summarize(scc[0]);
+    }
+
+    // top down first
+    for (const Thread &t : _tr.getAllThreads()) {
+        for (uint32_t entry : t.entries)
+            converge(_entryState[entry], LockState::empty(), LockState::empty());
+    }
+
+    for (const std::vector<uint32_t> &scc : sccs) {
+        for (uint32_t f : scc) {
+            if (!_entryState[f].must.valid)
+                continue;
+            analyze(f, _entryState[f].must, _entryState[f].may);
+
+            // converge if cs is reachable:
+            for (const CallEdge &e : cg.edgesFrom(f)) {
+                if (e.viaPrimitive)
+                    continue;
+
+                auto st = _stateBeforeInstr.find(e.site);
+                if (st != _stateBeforeInstr.end())
+                    converge(_stateBeforeInstr[e.callee], st->second.must, st->second.may);
+            }
+        }
+    }
+
     buildAccesses();
+}
+
+void Lockset::stateTransfer(uint32_t instrId, LockState& must, LockState &may) const {
+    bool any = false;
+
+    for (const SyncEvent &e : getEventsAt(_events, instrId)) {
+        any = true;
+
+        if (e.kind == SyncKind::LOCK) {
+            must.s.set(e.lockLocation); // this is too strict atm, but i havent handled the concept of strongly-created threads/syncs other than locks
+            may.s |= e.locations;
+        } else if (e.kind == SyncKind::UNLOCK) {
+            must.s.intersectWithComplement(e.locations);
+            may.s.reset(e.lockLocation); // this is too strict atm, but i havent handled the concept of strongly-created threads/syncs other than locks
+        }
+    }
+
+    if (!any && llvm::isa<llvm::CallBase>(_p.getInstructions()[instrId])) {
+        auto tgts = _pta.callTgts.lookup(instrId);
+        bool first = true;
+
+        LockState mustO = must;
+        LockState mayO = may;
+        for (const llvm::Function *f : tgts) {
+            LockState mt = mustO;
+            LockState my = mayO;
+
+            if (!f->isDeclaration()) {
+                // good to apply the summ
+                const LockSummary &sumForF = _summaries[_p.getFuncId(f)];
+                mt.s.intersectWithComplement(sumForF.mayRelease);
+                mt.s |= sumForF.heldAtExit;
+                my.s.intersectWithComplement(sumForF.released);
+                my.s |= sumForF.mayAcquire;
+            } // TODO: ignoring would be an under approx.
+
+            if (first) {
+                must = mt;
+                may = my;
+                first = false;
+            } else {
+                must.s &= mt.s;
+                may.s |= my.s;
+            }
+        }
+    }
+}
+
+void Lockset::collect(uint32_t funcId, LockSummary &s, llvm::SparseBitVector<> &strongUnlocks) const {
+    for (uint32_t i = _p.getFunctions()[funcId].startInstr; i < _p.getFunctions()[funcId].endInstr; i++) {
+        for (const SyncEvent &e : getEventsAt(_events, i)) {
+            if (e.kind == SyncKind::LOCK)
+                s.mayAcquire |= e.locations;
+            if (e.kind == SyncKind::UNLOCK) {
+                s.mayRelease |= e.locations;
+            }
+        }
+    }
+
+    for (const CallEdge &e : _tr.getCallGraph().edgesFrom(funcId)) {
+        if (e.viaPrimitive)
+            continue;
+
+        const LockSummary &c = _summaries[e.callee];
+        s.mayAcquire |= c.mayAcquire;
+        s.mayRelease |= c.mayRelease;
+        strongUnlocks |= c.released;
+    }
+}
+
+void Lockset::analyze(uint32_t funcId, const LockState &must, const LockState &may) {
+    const FunctionInfo &fi = _p.getFunctions()[funcId];
+
+    for (uint32_t b = fi.startBlock; b < fi.endBlock; b++)
+        _blockIn[b] = {};
+
+    _blockIn[fi.startBlock] = {must, may};
+
+    std::deque<uint32_t> work;
+    work.push_back(fi.startBlock);
+
+    while (!work.empty()) {
+        uint32_t b = work.front();
+        work.pop_front();
+
+        auto [m, y] = _blockIn[b];
+        for (uint32_t i = _p.getBlock(b).startInstr; i <= _p.getBlock(b).endInstr; i++) {
+            stateTransfer(i, m, y);
+        }
+
+        unsigned int k=0;
+        for (const llvm::BasicBlock *bb : llvm::successors(_p.getBlock(b).bb)) {
+            LockState em = m;
+            LockState ey = y;
+
+            uint32_t blockId = _p.getBlock(bb);
+            if (converge(_blockIn[blockId], em, ey))
+                work.push_back(blockId);
+        }
+    }
+
+    // now that (hopefully) everything has converged, we do a second pass.
+    // this couldnt be done until the lattice was at a fp.
+    for (uint32_t b = _p.getFunctions()[funcId].startBlock; b < _p.getFunctions()[funcId].endBlock; b++) {
+        if (!_blockIn[b].must.valid)
+            continue;
+
+        auto [m, y] = _blockIn[b];
+        for (uint32_t i = _p.getBlock(b).startInstr; i <= _p.getBlock(b).endInstr; i++) {
+            const llvm::Instruction *instr = _p.getInstructions()[i];
+            if (llvm::isa<llvm::CallBase, llvm::LoadInst, llvm::StoreInst, llvm::ReturnInst>(instr))
+                _stateBeforeInstr[i] = {m, y};
+            stateTransfer(i, m, y);
+        }
+    }
+}
+
+LockSummary Lockset::summarize(uint32_t funcId) {
+    LockSummary s;
+    llvm::SparseBitVector<> strongUnlocks;
+
+    collect(funcId, s, strongUnlocks);
+
+    bool first = true;
+    llvm::SparseBitVector<> mayAtExit;
+    s.released = strongUnlocks;
+    s.released.intersectWithComplement(mayAtExit);
+    return s;
+}
+
+void Lockset::edgeTransfer(uint32_t instrId, unsigned int succIdx, LockState &must, LockState &may) {
+    // TODO..need to research what posix trylock looks like
+    // and std rust's
+}
+
+bool Lockset::converge(TwoState &states, const LockState &must, const LockState &may) {
+    bool changed = false;
+
+    // x = x on T
+    if (!states.must.valid) {
+        states.must = must;
+        changed = true;
+    } else {
+        llvm::SparseBitVector<> x = states.must.s;
+        x &= must.s; // intersection
+        if (x != states.must.s) {
+            states.must.s = std::move(x);
+            changed = true;
+        }
+    }
+
+    // bottom x = x
+    if (!states.may.valid) {
+        states.may = may;
+        changed = true;
+    } else {
+        changed |= (states.may.s |= may.s);
+    }
+
+    return changed;
 }
 
 void Lockset::buildAccesses() {
@@ -66,8 +270,13 @@ void Lockset::buildAccesses() {
             access.atomic = store->isAtomic();
         } else continue;
 
+        auto state = _stateBeforeInstr.find(i);
+        if (state == _stateBeforeInstr.end())
+            continue;
+
         access.locations = _pta.ptsOf(ptr);
         access.size = layout.getTypeStoreSize(ty);
+        access.heldBefore = state->second.must.s;
         _acc.add(std::move(access), _pta);
     }
 }

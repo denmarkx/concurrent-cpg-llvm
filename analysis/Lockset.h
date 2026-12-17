@@ -8,12 +8,35 @@
 #include "llvm/ADT/SparseBitVector.h"
 #include <cstdint>
 
+struct LockState {
+    bool valid = false;
+    llvm::SparseBitVector<> s;
+
+    static LockState empty() {
+        return {true, {}};
+    }
+};
+
+struct TwoState {
+    LockState must;
+    LockState may;
+};
+
+struct LockSummary {
+    llvm::SparseBitVector<> released;
+    llvm::SparseBitVector<> mayRelease;
+    llvm::SparseBitVector<> mayAcquire;
+    llvm::SparseBitVector<> heldAtExit;
+};
+
+// TODO: move ts out of here
 struct Access {
     uint32_t instr;
     uint32_t size = 0;
     bool isWrite = false;
     bool atomic = false;
     llvm::SparseBitVector<> locations;
+    llvm::SparseBitVector<> heldBefore;
 };
 
 class Accesses {
@@ -40,6 +63,12 @@ public:
 
 private:
     void buildAccesses();
+    void collect(uint32_t funcId, LockSummary &s, llvm::SparseBitVector<> &strongUnlocks) const;
+    void analyze(uint32_t funcId, const LockState &must, const LockState &may);
+    void edgeTransfer(uint32_t instrId, unsigned int succIdx, LockState &must, LockState &may);
+    void stateTransfer(uint32_t instrId, LockState& must, LockState &may) const;
+    bool converge(TwoState &states, const LockState &must, const LockState &may);
+    LockSummary summarize(uint32_t funcId);
 
 private:
     const ProgramAnalysis &_p;
@@ -48,4 +77,9 @@ private:
     const std::vector<SyncEvent> &_events;
 
     Accesses _acc;
+    std::vector<LockSummary> _summaries;
+    std::vector<TwoState> _blockIn; // func -> block input
+    std::vector<TwoState> _entryState;
+    llvm::DenseMap<uint32_t, TwoState> _stateBeforeInstr;
 };
+

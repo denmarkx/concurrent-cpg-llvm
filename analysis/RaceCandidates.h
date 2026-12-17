@@ -65,6 +65,12 @@ inline std::vector<RaceCandidate> findRaces(const ProgramAnalysis &p, const Poin
                 if (seen.contains({x, y}))
                     continue;
 
+                if (a.heldBefore.intersects(b.heldBefore)) {
+                    llvm::errs() << "lock guard\n";
+                    seen.insert({x, y});
+                    continue;
+                }
+
                 if (mm.mustHappenBeforeInstr(a.instr, b.instr) || mm.mustHappenBeforeInstr(b.instr, a.instr)) {
                     llvm::errs() << "RaceCandidate: mustHappenBeforeInstr\n";
                     seen.insert({x, y});
