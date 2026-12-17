@@ -1,5 +1,6 @@
 #include "ProgramAnalysis.h"
 #include "llvm/IR/Module.h"
+#include "llvm/ADT/SCCIterator.h"
 
 void ProgramAnalysis::index(const llvm::Module &module) {
     m = &module;
@@ -39,6 +40,14 @@ void ProgramAnalysis::index(const llvm::Module &module) {
         fInfo.endInstr = _instrs.size();
         fInfo.endBlock = _blocks.size();
         _functions.push_back(fInfo);
+
+        // We mark if a block is in a cycle if its scc has more than 1 block or a self edge.
+        for (auto it=llvm::scc_begin(&f); !it.isAtEnd(); ++it) {
+            if (it.hasCycle()) {
+                for (const llvm::BasicBlock *bb : *it)
+                    _blocks[_block2Id.lookup(bb)].inCycle = true;
+            }
+        }
     }
 }
 
@@ -91,6 +100,10 @@ bool ProgramAnalysis::isDomBackEdge(uint32_t fromInstId, uint32_t toInstId) cons
 
 const BlockInfo& ProgramAnalysis::getBlock(uint32_t blockId) const {
     return _blocks[blockId];
+}
+
+uint32_t ProgramAnalysis::getBlockFromInstr(uint32_t instrId) const {
+    return _blockOf[instrId];
 }
 
 uint32_t ProgramAnalysis::getBlock(const llvm::BasicBlock *block) const {

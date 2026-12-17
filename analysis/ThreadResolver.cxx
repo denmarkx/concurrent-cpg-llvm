@@ -87,6 +87,10 @@ void ThreadResolver::discover() {
             Count::One : Count::W;
     };
 
+    auto countIfCycle = [&](uint32_t i) {
+        return _p.getBlock(_p.getBlockFromInstr(i)).inCycle ? Count::W : Count::One;
+    };
+
     bool changed = 1;
     while (changed) {
         changed = 0;
@@ -116,7 +120,7 @@ void ThreadResolver::discover() {
                         if (_callGraph.sccOf(e.callee) == _callGraph.sccOf(f))
                             continue;
 
-                        next[e.callee] = cplus(next[e.callee], cx(next[f], Count::Zero));
+                        next[e.callee] = cplus(next[e.callee], cx(next[f], countIfCycle(e.site)));
                     }
                 }
             }
@@ -124,6 +128,20 @@ void ThreadResolver::discover() {
             if (next != t.exec) {
                 t.exec = std::move(next);
                 llvm::errs() << "c=1\n";
+                changed = 1;
+            }
+        }
+
+        for (Thread &t : _threads) {
+            if (t.site == ~0u)
+                continue;
+
+            Count pntL = cx(_threads[t.parent].exec[_p.getFunctionByInstrId(t.site)],
+                countIfCycle(t.site));
+            Count m = pntL == Count::One ? Count::One : Count::W;
+
+            if (m != t.m) {
+                t.m = m;
                 changed = 1;
             }
         }

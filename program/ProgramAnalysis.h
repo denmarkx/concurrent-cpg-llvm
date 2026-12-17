@@ -21,6 +21,7 @@ struct BlockInfo {
     uint32_t functionId;
     uint32_t startInstr;
     uint32_t endInstr;
+    bool inCycle = false;
 };
 
 class ProgramAnalysis {
@@ -31,6 +32,8 @@ public:
     uint32_t getFuncId(const llvm::Function *f) const;
     uint32_t getFunctionByInstrId(uint32_t instrId) const;
     uint32_t getBlock(const llvm::BasicBlock*) const;
+    uint32_t getBlockFromInstr(uint32_t instrId) const;
+
     unsigned int getNumBlocks() const;
 
     const BlockInfo &getBlock(uint32_t blockId) const;

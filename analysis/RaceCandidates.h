@@ -79,6 +79,8 @@ inline std::vector<RaceCandidate> findRaces(const ProgramAnalysis &p, const Poin
 
                 RaceCandidate candidate{x, y, obj};
                 llvm::errs() << "new candidate\n";
+                llvm::errs() << "\tx = " << *p.getInstructions()[x] << "\n";
+                llvm::errs() << "\ty = " << *p.getInstructions()[y] << "\n";
 
                 seen.insert({x, y});
                 out.push_back(candidate);
