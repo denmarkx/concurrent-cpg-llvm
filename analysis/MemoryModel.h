@@ -12,6 +12,7 @@
 #include <deque>
 #include <tuple>
 #include <utility>
+#include <optional>
 
 /*
 * MemoryModel.cxx/.h is based on the RC11 paper that is a corrected
@@ -69,6 +70,7 @@ struct AtomicFlag {
 };
 
 typedef std::pair<uint32_t, uint32_t> HBState;
+typedef std::pair<const llvm::BasicBlock*, const llvm::BasicBlock*> GuardEdge;
 
 struct HBPredecessor {
     HBState from;
@@ -82,7 +84,7 @@ public:
     void run();
 
     uint32_t getReleaseFor(uint32_t s) const;
-    uint32_t getAcquireFor(uint32_t s) const;
+    uint32_t getAcquireFor(uint32_t s, const GuardEdge &e) const;
 
     bool happensBefore(uint32_t a, uint32_t b, uint32_t t) const;
     bool happensAfter(uint32_t a, uint32_t b, uint32_t t) const;
@@ -115,6 +117,7 @@ private:
     std::vector<uint32_t> getAtomicLocations() const;
 
     std::optional<AtomicFlag> matchAtomicFlag(uint32_t l);
+    std::optional<GuardEdge> guardsOnEqual(uint32_t r, int64_t v) const;
 
 private:
     const ProgramAnalysis &_p;
@@ -130,6 +133,7 @@ private:
     llvm::DenseMap<uint32_t, uint32_t> _initEvents;
 
     llvm::DenseMap<const SyncEvent *, uint32_t> _syncOf;
+    llvm::DenseMap<uint32_t, GuardEdge> _flagGuard;
 
     std::vector<uint32_t> _startEvents;
     std::vector<uint32_t> _exitEvents;

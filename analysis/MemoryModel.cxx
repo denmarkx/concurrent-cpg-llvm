@@ -10,6 +10,7 @@
 #include "program/OperationSummary.h"
 #include "llvm/ADT/SmallVector.h"
 #include "llvm/ADT/SparseBitVector.h"
+#include "llvm/IR/Dominators.h"
 #include "llvm/Support/AtomicOrdering.h"
 #include "analysis/MemoryModelUtil.h"
 
@@ -48,6 +49,7 @@ void MemoryModel::identifyEvents() {
         if (auto *load = llvm::dyn_cast<llvm::LoadInst>(instr)) {
             event.kind = EventKind::READ;
             event.rMode = load->getOrdering();
+            event.rMustMode = load->getOrdering();
             event.locations = getAccessLocations(load->getPointerOperand(), load->getType());
         }
 
@@ -55,6 +57,17 @@ void MemoryModel::identifyEvents() {
             event.kind = EventKind::WRITE;
             event.wMode = store->getOrdering();
             event.locations = getAccessLocations(store->getPointerOperand(), store->getValueOperand()->getType());
+
+            // This is mostly useful for atomics rather than actual store instructinos.
+            if (auto *c = llvm::dyn_cast<llvm::ConstantInt>(store->getValueOperand()); c && c->getBitWidth() <= 64)
+                event.constVal = c->getSExtValue();
+        }
+
+        else if (auto *fence = llvm::dyn_cast<llvm::FenceInst>(instr)) {
+            event.kind = EventKind::FENCE;
+            event.rMode = fence->getOrdering();
+            event.rMustMode = fence->getOrdering();
+            event.wMode = fence->getOrdering();
         }
 
         else if (auto syncEvent = getEventsAt(_syncEvents, i); !syncEvent.empty()) {
@@ -245,6 +258,17 @@ void MemoryModel::buildSynchronizesWith() {
             }
         }
     }
+
+    for (uint32_t loc : getAtomicLocations()) {
+        llvm::errs() << "atomic location: " << loc << "\n";
+        if (std::optional<AtomicFlag> flag = matchAtomicFlag(loc)) {
+            llvm::errs() << "matched flag\n";
+            for (uint32_t r : flag->guardedRs) {
+                llvm::errs() << "----- ATOMIC SW EDGE -----";
+                addEdge({flag->releaseEvt, r, Relations::SW});
+            }
+        }
+    }
 }
 
 std::vector<uint32_t> MemoryModel::getAtomicLocations() const {
@@ -273,32 +297,73 @@ std::optional<AtomicFlag> MemoryModel::matchAtomicFlag(uint32_t l) {
     if (obj.kind == ObjectKind::UNIVERSAL)
         return std::nullopt;
 
-    std::optional<int64_t> initV = _events[_initEvents.lookup(l)].constVal;
-    if (!initV)
+    auto it = _initEvents.find(l);
+    if (it == _initEvents.end()) {
+        llvm::errs() << "matchAtomicFlag: nullopt 1\n";
         return std::nullopt;
+    }
+
+    std::optional<int64_t> initV = _events[it->second].constVal;
+    if (!initV) {
+        llvm::errs() << "matchAtomicFlag: nullopt 2\n";
+        return std::nullopt;
+    }
 
     // a: every write event on loc l has a cosnt val.
     llvm::SmallVector<uint32_t, 2> setters;
 
     auto wIt = _writers.find(l);
+    if (wIt == _writers.end()) {
+        llvm::errs() << "matchAtomicFlag: nullopt 3\n";
+        return std::nullopt;
+    }
 
-    if (wIt != _writers.end()) {
-        for (uint32_t w : wIt->second) {
-            if (!_events[w].constVal)
-                return std::nullopt;
-            if (*_events[w].constVal != *initV)
-                setters.push_back(w);
+    for (uint32_t w : wIt->second) {
+        const MemoryEvent &we = _events[w];
+        if (we.kind == EventKind::INIT)
+            continue;
+        if (we.kind == EventKind::RMW || we.locations.count() != 1 || !we.constVal) {
+            llvm::errs() << "matchAtomicFlag: nullopt 4\n";
+            llvm::errs() << "   loc count = " << we.locations.count() << "\n";
+            llvm::errs() << "   has const val = " << (we.constVal != std::nullopt) << "\n";
+            return std::nullopt;
         }
+        if (*we.constVal != *initV)
+            setters.push_back(w);
     }
 
     // b. store constants minus initV are on value stored on one event.
-    if (setters.size() != 1)
+    if (setters.size() != 1) {
+        llvm::errs() << "matchAtomicFlag: nullopt 5\n";
         return std::nullopt;
+    }
 
     uint32_t s = setters[0];
+    uint32_t rel = getReleaseFor(s);
+    if (rel == ~0u) {
+        llvm::errs() << "matchAtomicFlag: nullopt 6\n";
+        return std::nullopt;
+    }
 
-    // TODO...
-    return std::nullopt;
+    AtomicFlag flag{rel, *_events[s].constVal, {}};
+    auto rIt = _readers.find(l);
+    if (rIt == _readers.end())
+        return flag;
+
+    for (uint32_t r : rIt->second) {
+        std::optional<GuardEdge> guard = guardsOnEqual(r, flag.value);
+        if (!guard)
+            continue;
+
+        uint32_t acq = getAcquireFor(r, *guard);
+        if (acq == ~0u)
+            continue;
+
+        flag.guardedRs.push_back(acq);
+        _flagGuard[acq] = *guard;
+    }
+
+    return flag;
 }
 
 /*
@@ -350,8 +415,23 @@ uint32_t MemoryModel::getReleaseFor(uint32_t s) const {
     }, true);
 }
 
-uint32_t MemoryModel::getAcquireFor(uint32_t r) const {
-    return ~0u;   
+/*
+ * The ev that acquires for the flag r, r itself if both outcomes of r acquire.
+ * otherwise..the acq fence the guard edge leads first.
+*/
+uint32_t MemoryModel::getAcquireFor(uint32_t r, const GuardEdge &g) const {
+    const MemoryEvent &e = _events[r];
+    if (isAtLeastOrStrongerThan(e.rMustMode, AtomicOrdering::Acquire))
+        return r;
+
+    uint32_t f = _p.getFunctionByInstrId(e.instr);
+    const llvm::DominatorTree &dt = _p.getDomTree(f);
+    llvm::BasicBlockEdge edge(g.first, g.second);
+
+    return getNearestFence(_p, _events, _firstInstrAt, f, [&](uint32_t x) {
+        return isAtLeastOrStrongerThan(_events[x].rMode, AtomicOrdering::Acquire) && 
+            dt.dominates(edge, _p.getInstructions()[_events[x].instr]->getParent());
+    }, false);
 }
 
 /*
@@ -371,6 +451,18 @@ bool MemoryModel::happensAfter(uint32_t a, uint32_t b, uint32_t t) const {
 
     if (_events[a].instr == ~0u || _events[b].instr == ~0u)
         return false;
+
+    // A flag read has a SW only when it reads some value AND the instr "b" must be behind a guard.
+    if (auto g = _flagGuard.find(a); g != _flagGuard.end()) {
+        const llvm::Instruction *bInstr = _p.getInstructions()[_events[b].instr];
+        if (bInstr->getFunction() != g->second.first->getParent())
+            return false;
+
+        llvm::BasicBlockEdge edge(g->second.first, g->second.second);
+        uint32_t f = _p.getFunctionByInstrId(_events[b].instr);
+        if (!_p.getDomTree(f).dominates(edge, bInstr->getParent()))
+            return false;
+    }
 
     return dominatesInThread(t, _p.getFunctionByInstrId(_events[a].instr), 
         _events[a].instr, _events[b].instr, 8); // XXX: depth 8 for now
@@ -491,4 +583,42 @@ bool MemoryModel::mustHappenBeforeEvent(uint32_t eventA, uint32_t eventB) const 
         }
     }
     return true;
+}
+
+/*
+ * Determnes the the icmp/icmpne of r against v that flows to a branch.
+ * It is assumed that r is a load with rdMust(r) greater than acq on the lattice
+ * ..or an acq fence lies on the path from some guarding edge..
+*/
+std::optional<GuardEdge> MemoryModel::guardsOnEqual(uint32_t r, int64_t v1) const {
+    const llvm::Instruction *ri = _p.getInstructions()[_events[r].instr];
+
+    for (const llvm::User *u : ri->users()) {
+        llvm::SmallVector<const llvm::User *, 4> work{u};
+
+        while (!work.empty()) {
+            const llvm::User *x = work.pop_back_val();
+
+            auto *cmp = llvm::dyn_cast<llvm::ICmpInst>(x);
+            if (!cmp) {
+                if (auto *v = llvm::dyn_cast<llvm::Value>(x); v && Util::stripFlagCasts(v) == ri)
+                    for (const llvm::User *y : v->users())
+                        work.push_back(y);
+                continue;
+            }
+
+            auto *c = llvm::dyn_cast<llvm::ConstantInt>(cmp->getOperand(1));
+            if (!c || Util::stripFlagCasts(cmp->getOperand(0)) != ri || c->getSExtValue() != v1)
+                continue;
+
+            bool eq = cmp->getPredicate() == llvm::ICmpInst::ICMP_EQ;
+            if (!eq && cmp->getPredicate() != llvm::ICmpInst::ICMP_NE)
+                continue;
+
+            for (const llvm::User *bu : cmp->users())
+                if (auto *br = llvm::dyn_cast<llvm::BranchInst>(bu); br && br->isConditional())
+                    return GuardEdge{br->getParent(), br->getSuccessor(eq ? 0 : 1)};
+        }
+    }
+    return std::nullopt;
 }

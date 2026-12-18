@@ -21,7 +21,7 @@ int main() {
     llvm::LLVMContext ctx;
     llvm::SMDiagnostic error;
     
-    std::unique_ptr<llvm::Module> module = llvm::parseIRFile("files/recursive_thread.ll", error, ctx);
+    std::unique_ptr<llvm::Module> module = llvm::parseIRFile("files/atomic_test_a.ll", error, ctx);
 
     if (!module) {
         error.print("", llvm::errs());

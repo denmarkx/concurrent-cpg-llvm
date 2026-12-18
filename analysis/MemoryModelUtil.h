@@ -66,4 +66,20 @@ namespace Util {
 
         return getScalarAt(gv->getInitializer(), pta.locs[location].offset, gv->getParent()->getDataLayout());
     }
+
+    static const llvm::Value *stripFlagCasts(const llvm::Value *v) {
+        for (;;) {
+            if (auto *c = llvm::dyn_cast<llvm::CastInst>(v);
+                c && (llvm::isa<llvm::ZExtInst>(c) || llvm::isa<llvm::SExtInst>(c) || llvm::isa<llvm::TruncInst>(c))) {
+                v = c->getOperand(0);
+                continue;
+            }
+            if (auto *b = llvm::dyn_cast<llvm::BinaryOperator>(v);
+                b && b->getOpcode() == llvm::Instruction::And && llvm::isa<llvm::ConstantInt>(b->getOperand(1))) {
+                v = b->getOperand(0);
+                continue;
+            }
+            return v;
+        }
+    }
 };
