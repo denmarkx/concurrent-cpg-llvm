@@ -63,7 +63,7 @@ public:
         const ProgramAnalysis &P,
         PointsToAnalysis &PTA,
         const OperationIndex &S,
-        const std::vector<SyncEvent> &syncEvents
+        std::vector<SyncEvent> &syncEvents
     );
     
     void run();
@@ -87,9 +87,9 @@ private:
 
 private:
     const ProgramAnalysis &_p;
-    const PointsToAnalysis &_pta;
+    PointsToAnalysis &_pta;
     const OperationIndex &_s;
-    const std::vector<SyncEvent> &_syncEvents;
+    std::vector<SyncEvent> &_syncEvents;
 
     CallGraph _callGraph{0};
 

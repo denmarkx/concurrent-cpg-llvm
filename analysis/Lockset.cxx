@@ -94,11 +94,13 @@ void Lockset::stateTransfer(uint32_t instrId, LockState& must, LockState &may) c
         any = true;
 
         if (e.kind == SyncKind::LOCK) {
-            must.s.set(e.lockLocation); // this is too strict atm, but i havent handled the concept of strongly-created threads/syncs other than locks
+            if (e.strong)
+                must.s.set(e.lockLocation);
             may.s |= e.locations;
         } else if (e.kind == SyncKind::UNLOCK) {
             must.s.intersectWithComplement(e.locations);
-            may.s.reset(e.lockLocation); // this is too strict atm, but i havent handled the concept of strongly-created threads/syncs other than locks
+            if (e.strong)
+                may.s.reset(e.lockLocation);
         }
     }
 

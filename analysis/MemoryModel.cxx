@@ -321,7 +321,7 @@ std::vector<uint32_t> MemoryModel::getAtomicLocations() const {
 */
 std::optional<AtomicFlag> MemoryModel::matchAtomicFlag(uint32_t l) {
     const PtsObj &obj = _pta.objs[_pta.locs[l].objectId];
-    if (obj.kind == ObjectKind::UNIVERSAL)
+    if (obj.kind == ObjectKind::UNIVERSAL || !obj.singleton)
         return std::nullopt;
 
     auto it = _initEvents.find(l);

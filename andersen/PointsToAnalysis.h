@@ -24,6 +24,7 @@ struct PtsObj {
     const llvm::Value *site;
     std::map<uint64_t, uint32_t> fields;
     unsigned int stride = 0;
+    bool singleton = false;
 };
 
 struct PtsLoc {

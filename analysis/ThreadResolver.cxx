@@ -5,7 +5,7 @@
 #include "llvm/ADT/SmallVector.h"
 #include <deque>
 
-ThreadResolver::ThreadResolver(const ProgramAnalysis &P, PointsToAnalysis &PTA, const OperationIndex &S, const std::vector<SyncEvent> &syncEvents) :
+ThreadResolver::ThreadResolver(const ProgramAnalysis &P, PointsToAnalysis &PTA, const OperationIndex &S, std::vector<SyncEvent> &syncEvents) :
     _p(P), _pta(PTA), _s(S), _syncEvents(syncEvents) {}
 
 void ThreadResolver::run() {
@@ -157,6 +157,46 @@ void ThreadResolver::discover() {
             }
         }
     }
+
+    // A lock can be in the must set iff the analiss knows which mutex it is.
+    // ..thus, we need to somehow identify stack/heap objs as these "singletons"
+    // otherwise, we cannot assume that its allocation site runs at most once.
+    // which yields something unsound (probably)
+    for (PtsObj &obj : _pta.objs) {
+        // globals belong in the global scope (obviously)
+        // and functions are also technically apart of "global" scope in LLVM
+        if (obj.kind == ObjectKind::GLOBAL || obj.kind == ObjectKind::FUNC) {
+            obj.singleton = true;
+            continue;
+        }
+
+        auto *site = llvm::dyn_cast<llvm::Instruction>(obj.site);
+        uint32_t id = site ? _p.getInstrId(site) : ~0u;
+        if (id == ~0u) {
+            obj.singleton = false;
+            continue;
+        }
+
+        Count total = Count::Zero;
+        for (const Thread &t : _threads) {
+            total = cx(total, cx(t.exec[_p.getFunctionByInstrId(id)], countIfCycle(id)));
+        }
+        obj.singleton = total == Count::One;
+    }
+
+    // for sync events, its important to denote if its over-approx'd or not.
+    for (SyncEvent &e : _syncEvents) {
+        if (e.locations.count() != 1)
+            continue;
+
+        uint32_t loc = e.locations.find_first();
+        const PtsObj &obj = _pta.objs[_pta.locs[loc].objectId];
+        if (obj.singleton) {
+            e.strong = true;
+            e.lockLocation = loc;
+        }
+    }
+
 }
 
 llvm::SmallVector<uint32_t, 2> ThreadResolver::routines(const SpawnInfo &sp) {
