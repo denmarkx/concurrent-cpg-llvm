@@ -10,6 +10,7 @@
 #include "llvm/ADT/SmallVector.h"
 #include "llvm/ADT/SparseBitVector.h"
 #include "llvm/IR/InstrTypes.h"
+#include "llvm/IR/Instructions.h"
 
 #include <cstdint>
 #include <deque>
@@ -57,32 +58,40 @@ inline bool noSyncBetween(const ProgramAnalysis &p, const std::vector<SyncEvent>
     return false;
 }
 
+inline void forwardSlice(const llvm::Value *v, unsigned depth, llvm::SmallPtrSetImpl<const llvm::Value *> &out) {
+    for (const llvm::User *user : v->users()) {
+        if (llvm::isa<Instruction>(user) && !llvm::isa<llvm::StoreInst>(user) && out.insert(user).second && depth > 0)
+            forwardSlice(user, depth-1, out);
+    }
+}
+
 inline bool dependsOn(const ProgramAnalysis &p, uint32_t second, uint32_t first) {
     const llvm::Instruction *r = p.getInstructions()[first];
     const llvm::Instruction *s = p.getInstructions()[second];
     uint32_t f = p.getFunctionByInstrId(first);
 
-    llvm::SmallVector<std::pair<const llvm::Value*, unsigned int>, 8> work;
-    work.push_back({r, 0});
+    llvm::SmallPtrSet<const llvm::Value *, 16> work;
+    forwardSlice(r, 4, work);
 
-    llvm::SmallPtrSet<const llvm::Value*, 16> seen;
-    while (!work.empty()) {
-        auto [v, d] = work.pop_back_val();
+    if (auto *store = llvm::dyn_cast<llvm::StoreInst>(s)) {
+        if (store->getValueOperand() == r || work.contains(store->getValueOperand()))
+        return true;
+    }
 
-        if (!seen.insert(v).second)
-            continue;
-
-        for (const llvm::User *user : v->users()) {
-            if (auto *store = llvm::dyn_cast<llvm::StoreInst>(user); store == s && store->getValueOperand() == v)
+    for (const llvm::Value *user : work) {
+        if (auto *branch = llvm::dyn_cast<llvm::BranchInst>(user)) {
+            if (p.getDomTree(f).dominates(branch->getParent(), s->getParent()) && branch->getParent() != s->getParent())
                 return true;
+        }
+    }
 
-            if (auto *branch = llvm::dyn_cast<llvm::BranchInst>(user)) {
-                if (p.getDomTree(f).dominates(branch->getParent(), s->getParent()) && branch->getParent() != s->getParent())
-                    return true;
-            }
-
-            if (d < 4 && llvm::isa<Instruction>(user) && !llvm::isa<llvm::StoreInst>(user))
-                work.push_back({user, d+1});
+    // s can actually produce some value..perhaps a load or atomicrmw.
+    if (!s->getType()->isVoidTy()) {
+        llvm::SmallPtrSet<const llvm::Value *, 16> work2;
+        forwardSlice(s, 4, work2);
+        for (const llvm::Value *user : work2) {
+            if (work.contains(user))
+                return true;
         }
     }
 
@@ -113,6 +122,11 @@ inline std::vector<Region> getRegions(const ProgramAnalysis &p, const Accesses &
                     continue;
                 if (!noSyncBetween(p, events, a.instr, b.instr) || !dependsOn(p, b.instr, a.instr))
                     continue;
+
+                auto *cxhg = llvm::dyn_cast<llvm::AtomicCmpXchgInst>(p.getInstructions()[b.instr]);
+                if (cxhg && cxhg->getCompareOperand()->stripPointerCasts() == p.getInstructions()[a.instr])
+                    continue;
+
                 out.push_back({a.instr, b.instr, static_cast<uint32_t>(a.locations.find_first()), a.isWrite, b.isWrite});
             }
         }
