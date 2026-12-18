@@ -1,3 +1,5 @@
+#pragma once
+
 #include "analysis/Lockset.h"
 #include "analysis/MemoryModel.h"
 #include "andersen/PointsToAnalysis.h"
@@ -12,7 +14,7 @@ struct RaceCandidate {
     uint32_t objId;
 };
 
-static bool overlaps(const PointsToAnalysis &pta, const Access &a, const Access &b, uint32_t objId) {
+inline bool overlaps(const PointsToAnalysis &pta, const Access &a, const Access &b, uint32_t objId) {
     const PtsObj &obj = pta.objs[objId];
 
     if (obj.kind == ObjectKind::UNIVERSAL)
