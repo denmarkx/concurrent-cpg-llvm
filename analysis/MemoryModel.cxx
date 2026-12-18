@@ -509,6 +509,9 @@ bool MemoryModel::dominatesInThread(uint32_t t, uint32_t f, uint32_t instrA, uin
     if (funcB == f)
         return _p.getDomTree(f).dominates(_p.getInstructions()[instrA], _p.getInstructions()[instrB]);
 
+    if (depth == 0 || llvm::is_contained(_tr.getAllThreads()[t].entries, funcB))
+        return false;
+
     bool any = false;
     for (const CallEdge &e : _tr.getCallGraph().edgesInto(funcB)) {
         if (e.viaPrimitive || _tr.getAllThreads()[t].exec[e.caller] == Count::Zero)
