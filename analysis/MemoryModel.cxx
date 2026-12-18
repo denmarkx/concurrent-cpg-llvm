@@ -196,7 +196,8 @@ llvm::SmallVector<std::pair<uint32_t, bool>, 4> MemoryModel::getNextEvents(uint3
             continue;
 
         if (uint32_t f = _firstInstrAt[i]; f != ~0u) {
-            out.push_back({f, back});
+            for (; f < _events.size() && _events[f].instr == i; f++)
+                out.push_back({f, back});
             continue;
         }
 
@@ -206,7 +207,7 @@ llvm::SmallVector<std::pair<uint32_t, bool>, 4> MemoryModel::getNextEvents(uint3
         }
 
         forICFGSuccessors(_tr.getAllThreads()[tId], i, [&](uint32_t n) {
-            stack.push_back({n, back});
+            stack.push_back({n, back || _p.isDomBackEdge(i, n)});
         });
     }
 
@@ -305,6 +306,8 @@ std::vector<uint32_t> MemoryModel::getAtomicLocations() const {
         if (e.kind != EventKind::READ &&
             e.kind != EventKind::WRITE &&
             e.kind != EventKind::RMW)
+            continue;
+        if (e.rMode == AtomicOrdering::NotAtomic && e.wMode == AtomicOrdering::NotAtomic)
             continue;
         pts |= e.locations;
     }
