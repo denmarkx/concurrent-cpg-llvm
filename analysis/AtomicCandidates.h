@@ -97,10 +97,18 @@ inline std::vector<Region> getRegions(const ProgramAnalysis &p, const Accesses &
             for (uint32_t j : idx) {
                 const Access &a = acc[i];
                 const Access &b = acc[j];
-                if (a.instr == b.instr || a.isWrite) // TODO: technically we should check for a.iswrite/isread.
+                llvm::errs() << "checking pair:\n";
+                llvm::errs() << "\t" << *p.getInstructions()[a.instr] << "\n";
+                llvm::errs() << "\t" << *p.getInstructions()[b.instr] << "\n";
+
+                if (a.instr == b.instr || !a.isRead) {
+                    llvm::errs() << "\t\t cont on 1\n";
                     continue;
-                if (a.locations.count() != 1 || a.locations != b.locations)
+                }
+                if (a.locations.count() != 1 || a.locations != b.locations) {
+                    llvm::errs() << "\t\t cont on 2";
                     continue;
+                }
                 if (p.getFunctionByInstrId(a.instr) != p.getFunctionByInstrId(b.instr))
                     continue;
                 if (!noSyncBetween(p, events, a.instr, b.instr) || !dependsOn(p, b.instr, a.instr))
@@ -130,6 +138,8 @@ inline std::vector<AtomicCandidate> findViolations(const ProgramAnalysis &p, con
 
     std::vector<AtomicCandidate> out;
 
+    llvm::errs() << "num regions = " << getRegions(p, acc, events).size() << "\n";
+
     for (const Region &r : getRegions(p, acc, events)) {
         const Access *first = nullptr;
         const Access *second = nullptr;
@@ -140,6 +150,10 @@ inline std::vector<AtomicCandidate> findViolations(const ProgramAnalysis &p, con
             if (x.instr == r.second)
                 second = &x;
         }
+
+        llvm::errs() << "from current region:";
+        llvm::errs() << "\t" << *p.getInstructions()[first->instr] << "\n";
+        llvm::errs() << "\t" << *p.getInstructions()[second->instr] << "\n";
 
         for (const Access &x : acc.all()) {
             if (!x.locations.test(r.location))

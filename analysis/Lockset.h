@@ -34,6 +34,7 @@ struct Access {
     uint32_t instr;
     uint32_t size = 0;
     bool isWrite = false;
+    bool isRead = false;
     bool atomic = false;
     llvm::SparseBitVector<> locations;
     llvm::SparseBitVector<> heldBefore;

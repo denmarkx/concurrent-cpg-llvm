@@ -195,7 +195,7 @@ void Lockset::analyze(uint32_t funcId, const LockState &must, const LockState &m
         auto [m, y] = _blockIn[b];
         for (uint32_t i = _p.getBlock(b).startInstr; i <= _p.getBlock(b).endInstr; i++) {
             const llvm::Instruction *instr = _p.getInstructions()[i];
-            if (llvm::isa<llvm::CallBase, llvm::LoadInst, llvm::StoreInst, llvm::ReturnInst>(instr))
+            if (llvm::isa<llvm::CallBase, llvm::LoadInst, llvm::StoreInst, llvm::ReturnInst, llvm::AtomicCmpXchgInst, llvm::AtomicRMWInst>(instr))
                 _stateBeforeInstr[i] = {m, y};
             stateTransfer(i, m, y);
         }
@@ -265,13 +265,32 @@ void Lockset::buildAccesses() {
         if (auto *load = llvm::dyn_cast<llvm::LoadInst>(instr)) {
             ty = load->getType();
             access.atomic = load->isAtomic();
+            access.isRead = true;
         }
 
         else if(auto *store = llvm::dyn_cast<llvm::StoreInst>(instr)) {
             ty = store->getValueOperand()->getType();
             access.isWrite = true;
             access.atomic = store->isAtomic();
-        } else continue;
+        }
+
+        else if (auto *rmw = llvm::dyn_cast<llvm::AtomicRMWInst>(instr)) {
+            ptr = rmw->getPointerOperand();
+            ty = rmw->getType();
+            access.isWrite = true;
+            access.isRead = true;
+            access.atomic = true;
+        }
+
+        else if (auto *cxhg = llvm::dyn_cast<llvm::AtomicCmpXchgInst>(instr)) {
+            ptr = cxhg->getPointerOperand();
+            ty = cxhg->getCompareOperand()->getType();
+            access.isWrite = true;
+            access.isRead = true;
+            access.atomic = true;
+        }
+
+        else continue;
 
         auto state = _stateBeforeInstr.find(i);
         if (state == _stateBeforeInstr.end())

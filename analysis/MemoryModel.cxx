@@ -11,6 +11,7 @@
 #include "llvm/ADT/SmallVector.h"
 #include "llvm/ADT/SparseBitVector.h"
 #include "llvm/IR/Dominators.h"
+#include "llvm/IR/Instructions.h"
 #include "llvm/Support/AtomicOrdering.h"
 #include "analysis/MemoryModelUtil.h"
 
@@ -61,6 +62,32 @@ void MemoryModel::identifyEvents() {
             // This is mostly useful for atomics rather than actual store instructinos.
             if (auto *c = llvm::dyn_cast<llvm::ConstantInt>(store->getValueOperand()); c && c->getBitWidth() <= 64)
                 event.constVal = c->getSExtValue();
+        }
+
+        else if (auto *rmw = llvm::dyn_cast<llvm::AtomicRMWInst>(instr)) {
+            event.kind = EventKind::RMW;
+            event.rMode = rmw->getOrdering();
+            event.rMustMode = rmw->getOrdering();
+            event.wMode = rmw->getOrdering();
+            event.locations = getAccessLocations(rmw->getPointerOperand(), rmw->getType());
+        }
+
+        else if (auto *cxhg = llvm::dyn_cast<llvm::AtomicCmpXchgInst>(instr)) {
+            event.kind = EventKind::RMW;
+            AtomicOrdering succ = cxhg->getSuccessOrdering();
+            if (cxhg->getSuccessOrdering() == AtomicOrdering::Release)
+                succ = AtomicOrdering::Monotonic;
+            if (cxhg->getSuccessOrdering() == AtomicOrdering::AcquireRelease)
+                succ = AtomicOrdering::Acquire;
+
+            AtomicOrdering fail = cxhg->getFailureOrdering();
+            bool acqS = isAtLeastOrStrongerThan(succ, AtomicOrdering::Acquire);
+            bool acqF = isAtLeastOrStrongerThan(fail, AtomicOrdering::Acquire);
+
+            event.rMode = (acqS || acqF) ? AtomicOrdering::Acquire : AtomicOrdering::Monotonic;
+            event.rMustMode = (acqS && acqF) ? AtomicOrdering::Acquire : AtomicOrdering::Monotonic;
+            event.wMode = cxhg->getSuccessOrdering();
+            event.locations = getAccessLocations(cxhg->getPointerOperand(), cxhg->getCompareOperand()->getType());
         }
 
         else if (auto *fence = llvm::dyn_cast<llvm::FenceInst>(instr)) {
