@@ -57,7 +57,7 @@ if (APPLE)
     target_link_options(CCPG PRIVATE -lc++)
 endif()
 
-file(GLOB TESTS tests/*.cxx)
+file(GLOB TESTS CONFIGURE_DEPENDS tests/*.cxx)
 foreach(src ${TESTS})
     get_filename_component(name ${src} NAME_WE)
     add_executable(${name} ${src})
