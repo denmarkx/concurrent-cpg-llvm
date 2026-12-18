@@ -185,7 +185,7 @@ llvm::SmallVector<std::pair<uint32_t, bool>, 4> MemoryModel::getNextEvents(uint3
     llvm::SmallVector<std::pair<uint32_t, bool>, 4> out;
     llvm::SmallVector<std::pair<uint32_t, bool>, 8> stack;
 
-    for (uint32_t s : _startEvents)
+    for (uint32_t s : starts)
         stack.push_back({s, false});
 
     llvm::DenseSet<std::pair<uint32_t, unsigned int>> seen;
