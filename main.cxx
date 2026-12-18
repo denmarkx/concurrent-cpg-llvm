@@ -1,3 +1,4 @@
+#include "analysis/AtomicCandidates.h"
 #include "analysis/Lockset.h"
 #include "analysis/MemoryModel.h"
 #include "analysis/SyncModel.h"
@@ -21,7 +22,7 @@ int main() {
     llvm::LLVMContext ctx;
     llvm::SMDiagnostic error;
     
-    std::unique_ptr<llvm::Module> module = llvm::parseIRFile("files/atomic_test_a.ll", error, ctx);
+    std::unique_ptr<llvm::Module> module = llvm::parseIRFile("files/atomic_test_b.ll", error, ctx);
 
     if (!module) {
         error.print("", llvm::errs());
@@ -72,6 +73,8 @@ int main() {
     memory.run();
 
     findRaces(analysis, _pts, ls.getAccesses(), memory);
+
+    findViolations(analysis, _pts, ls.getAccesses(), memory, syncEvents);
 
     // Neo4jBuilder builder = Neo4jBuilder("neo4j", "00000000");
     // builder.persist(*nodeMgr, *subgraphMgr);
