@@ -53,6 +53,10 @@ inline std::vector<RaceCandidate> findRaces(const ProgramAnalysis &p, const Poin
                 llvm::errs() << "a = " << *p.getInstructions()[a.instr] << "\n";
                 llvm::errs() << "b = " << *p.getInstructions()[b.instr] << "\n";
 
+                // Per C11/RC11, two atomics cannot be in a data race.
+                if (a.atomic && b.atomic)
+                    continue;
+
                 if (!a.isWrite && !b.isWrite)
                     continue;
 
