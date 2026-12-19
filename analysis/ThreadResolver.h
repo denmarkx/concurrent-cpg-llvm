@@ -84,6 +84,8 @@ public:
     
     void run();
 
+    Count getCountInThread(int i, const Thread &t) const;
+
     const CallGraph &getCallGraph() const;
     llvm::SmallVector<uint32_t, 2> getThreadsExecuting(uint32_t instrId) const;
 
@@ -98,7 +100,6 @@ private:
     uint32_t getAncestor(uint32_t t, uint32_t site, uint32_t routine) const;
 
     Count getCycleFactor(int i) const;
-    Count getCountInThread(int i, const Thread &t) const;
 
     void buildCallGraph();
     void discover();

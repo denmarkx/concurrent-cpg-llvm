@@ -13,6 +13,7 @@
 #include "llvm/IR/Dominators.h"
 #include "llvm/IR/Instructions.h"
 #include "llvm/Support/AtomicOrdering.h"
+#include <optional>
 #include "analysis/MemoryModelUtil.h"
 
 MemoryModel::MemoryModel(const ProgramAnalysis &P, PointsToAnalysis &PTA, const ThreadResolver &TR, const OperationIndex &S,
@@ -374,6 +375,18 @@ std::optional<AtomicFlag> MemoryModel::matchAtomicFlag(uint32_t l) {
         llvm::errs() << "matchAtomicFlag: nullopt 6\n";
         return std::nullopt;
     }
+
+    // s must be executed by one thread that has one instance.
+    const MemoryEvent &e = _events[s];
+    if (e.threads.size() != 1)
+        return std::nullopt;
+
+    const Thread &t = _tr.getAllThreads()[e.threads[0]];
+    if (t.m != Count::One)
+        return std::nullopt;
+
+    if (_tr.getCountInThread(e.instr, t) != Count::One)
+        return std::nullopt;
 
     AtomicFlag flag{rel, *_events[s].constVal, {}};
     auto rIt = _readers.find(l);
