@@ -2,6 +2,7 @@
 #include "analysis/ThreadResolver.h"
 #include "andersen/PointsToAnalysis.h"
 #include "program/OperationSummary.h"
+#include "util/Debug.h"
 #include "llvm/ADT/STLExtras.h"
 #include "llvm/ADT/SmallVector.h"
 #include "llvm/IR/InstrTypes.h"
@@ -55,7 +56,6 @@ std::vector<SyncEvent> buildSyncEvents(const ProgramAnalysis &p, const PointsToA
 
         llvm::SmallVector<const Operation*, 2> operations;
         for (const llvm::Function *f : pta.callTgts.lookup(i)) {
-            llvm::errs() << f->getName() << "\n";
             if (const Operation *p = s.lookup(*f)) 
                 operations.push_back(p);
         }
@@ -71,7 +71,7 @@ std::vector<SyncEvent> buildSyncEvents(const ProgramAnalysis &p, const PointsToA
         }
     }
 
-    llvm::errs() << "buildsyncevents out size = " << out.size() << "\n";
+    INFO("Total Sync Events: {}", out.size());
     return out;
 }
 

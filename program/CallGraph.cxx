@@ -94,7 +94,6 @@ void CallGraph::tarjan() {
 }
 
 llvm::BitVector CallGraph::closure(llvm::ArrayRef<uint32_t> roots) const {
-    llvm::errs() << "out.size = " << out.size() << "\n";
     llvm::BitVector seen(out.size());
     std::vector<uint32_t> stack(roots.begin(), roots.end());
 

@@ -10,6 +10,8 @@
 #include "llvm/ADT/SparseBitVector.h"
 #include "llvm/Support/AtomicOrdering.h"
 #include <deque>
+#include <ostream>
+#include <sstream>
 #include <tuple>
 #include <utility>
 #include <optional>
@@ -55,12 +57,34 @@ struct MemoryEvent {
     llvm::SmallVector<uint32_t, 2> threads;
     llvm::SparseBitVector<> locations;
     std::optional<int64_t> constVal;
+
+    friend std::ostream& operator<<(std::ostream &out, const MemoryEvent &e) {
+        out << "MemoryEvent(id=" << e.id << ", instr=" << e.instr << ", kind=" << (unsigned int)e.kind << ")";
+        return out;
+    }
+
+    std::string format() {
+        std::ostringstream oss;
+        oss << *this;
+        return oss.str();
+    }
 };
 
 struct MemoryEdge {
     uint32_t from;
     uint32_t to;
     uint8_t rel;
+
+    friend std::ostream& operator<<(std::ostream &out, const MemoryEdge &e) {
+        out << "MemoryEdge([" << (unsigned int)e.rel << "], " << e.from << " -> " << e.to << ")";
+        return out;
+    }
+
+    std::string format() {
+        std::ostringstream oss;
+        oss << *this;
+        return oss.str();
+    }
 };
 
 struct AtomicFlag {

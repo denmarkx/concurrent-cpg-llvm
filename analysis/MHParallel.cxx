@@ -2,6 +2,7 @@
 #include "analysis/SyncModel.h"
 #include "analysis/MemoryModel.h"
 #include "analysis/ThreadResolver.h"
+#include "util/Debug.h"
 #include "llvm/ADT/SparseBitVector.h"
 #include <stdint.h>
 
@@ -66,9 +67,9 @@ bool MHParallel::mhp(uint32_t a, uint32_t b) const {
     for (uint32_t ta : _tr.getThreadsExecuting(a)) {
         for (uint32_t tb : _tr.getThreadsExecuting(b)) {
             if (mhpThreads(ta, a, tb, b)) {
-                llvm::errs() << "mhp on instrs ret T\n";
-                llvm::errs() << "\t" << "[thread=" << ta << "] " << *_p.getInstructions()[a] << "\n";
-                llvm::errs() << "\t" << "[thread=" << tb << "] " << *_p.getInstructions()[b] << "\n";
+                INFO("mhp (T) on:");
+                INFO("\t[thread={}] {}", ta, *_p.getInstructions()[a]);
+                INFO("\t[thread={}] {}", tb, *_p.getInstructions()[b]);
                 return true;
             }
         }

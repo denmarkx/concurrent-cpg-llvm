@@ -42,25 +42,9 @@ int main() {
     analysis.index(*module);
 
     OperationIndex index("test.yaml");
-    for (const llvm::Function &f : *module) {
-        auto x = index.lookup(f);
-        if (x) {
-            llvm::errs() << "found: " << f.getName() << "\n";
-        } else {
-            llvm::errs() << "unknown: " << f.getName() << "\n";
-        }
-    }
 
     PointsToAnalysis _pts(analysis, index);
     _pts.run();
-
-    llvm::errs() << _pts.spawns.size() << "\n";
-    for (const SpawnInfo &s : _pts.spawns) {
-        llvm::errs() << "site = " << s.site << "\n";
-        llvm::errs() << "evt = " << (int)s.event->event << "\n";
-        llvm::errs() << "data = " << s.data << "\n";
-        llvm::errs() << "routines = " << s.routines[0]->getName() << "\n";
-    }
 
     std::vector<SyncEvent> syncEvents = buildSyncEvents(analysis, _pts, index);
 

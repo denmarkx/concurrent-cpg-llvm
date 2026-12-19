@@ -50,12 +50,6 @@ inline std::vector<RaceCandidate> findRaces(const ProgramAnalysis &p, const Poin
                 const Access &a = acc[idx[i]];
                 const Access &b = acc[idx[j]];
 
-                llvm::errs() << "a instr = " << a.instr << "\n";
-                llvm::errs() << "b instr = " << b.instr << "\n";
-
-                llvm::errs() << "a = " << *p.getInstructions()[a.instr] << "\n";
-                llvm::errs() << "b = " << *p.getInstructions()[b.instr] << "\n";
-
                 // Per C11/RC11, two atomics cannot be in a data race.
                 if (a.atomic && b.atomic)
                     continue;
@@ -73,18 +67,15 @@ inline std::vector<RaceCandidate> findRaces(const ProgramAnalysis &p, const Poin
                     continue;
 
                 if (!mhp.mhp(a.instr, b.instr)) {
-                    llvm::errs() << "!mhp\n";
                     continue;
                 }
 
                 if (a.heldBefore.intersects(b.heldBefore)) {
-                    llvm::errs() << "lock guard\n";
                     seen.insert({x, y});
                     continue;
                 }
 
                 if (mm.mustHappenBeforeInstr(a.instr, b.instr) || mm.mustHappenBeforeInstr(b.instr, a.instr)) {
-                    llvm::errs() << "RaceCandidate: mustHappenBeforeInstr\n";
                     seen.insert({x, y});
                     continue;
                 }

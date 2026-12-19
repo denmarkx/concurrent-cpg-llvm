@@ -3,6 +3,7 @@
 #include "andersen/PointsToAnalysis.h"
 #include "llvm/ADT/BitVector.h"
 #include "llvm/ADT/SmallVector.h"
+#include "util/Debug.h"
 #include <deque>
 
 ThreadResolver::ThreadResolver(const ProgramAnalysis &P, PointsToAnalysis &PTA, const OperationIndex &S, std::vector<SyncEvent> &syncEvents) :
@@ -17,13 +18,9 @@ void ThreadResolver::buildCallGraph() {
     _callGraph = CallGraph(_p.getFunctions().size());
 
     for (const auto &[site, targets] : _pta.callTgts) {
-        llvm::errs() << "tgt\n";
         for (const llvm::Function *f : targets) {
-            llvm::errs() << "bcg: f = " << f->getName() << "\n";
             if (f->isDeclaration()) 
                 continue;
-
-            llvm::errs() << "addedge\n";
             _callGraph.addEdge(_p.getFunctionByInstrId(site), _p.getFuncId(f), site, _s.lookup(*f) != nullptr);
         }
     }
@@ -31,29 +28,34 @@ void ThreadResolver::buildCallGraph() {
     _callGraph.finish();
 }
 
-void ThreadResolver::discover() {
-    // TODO: main thread
+void ThreadResolver::discoverMainThread() {
     Thread main{};
+
     const llvm::Function *f = _p.m->getFunction("main");
+    if (!f) {
+        WARN("Could not find main thread.");
+        return;
+    }
+
     main.entries.push_back(_p.getFuncId(f));
     main.m = Count::One;
-    llvm::errs() << "main entries = " << _p.getFuncId(f) << "\n";
     main.exec.assign(_p.getFunctions().size(), Count::Zero);
     _threads.push_back(main);
+}
 
+void ThreadResolver::discover() {
+    discoverMainThread();
+    
     std::deque<uint32_t> work{0};
 
     while (!work.empty()) {
         uint32_t tId = work.front();
         work.pop_front();
 
-        llvm::errs() << "current tid: " << tId << "\n";
-        llvm::errs() << "_threads[tId].entries size = " << _threads[tId].entries.size() << "\n";
         llvm::BitVector runs = _callGraph.closure(_threads[tId].entries);
-        llvm::errs() << "after runs\n";
+
         for (uint32_t k=0; k < _pta.spawns.size(); k++) {
             const SpawnInfo &sp = _pta.spawns[k];
-            llvm::errs() << sp.site << "\n";
             if (!runs.test(_p.getFunctionByInstrId(sp.site)))
                 continue;
 
@@ -91,10 +93,8 @@ void ThreadResolver::discover() {
 
             for (const std::vector<uint32_t> &scc : _callGraph.sccsCallersFirst()) {
                 Count in = Count::Zero;
-                for (uint32_t f : scc) {
+                for (uint32_t f : scc)
                     in = in + next[f];
-                    llvm::errs() << in << "\n";
-                }
 
                 if (in == Count::Zero)
                     continue; // never reached by t
@@ -118,15 +118,12 @@ void ThreadResolver::discover() {
 
             if (next != t.exec) {
                 t.exec = std::move(next);
-                llvm::errs() << "c=1\n";
                 changed = 1;
             }
         }
 
         int i =0;
         for (Thread &t : _threads) {
-            llvm::errs() << "thread " << i << "\n";
-            llvm::errs() << "\tsite = " << t.site << "\n";
             if (t.site == ~0u)
                 continue;
 
@@ -135,7 +132,6 @@ void ThreadResolver::discover() {
 
             if (m != t.m) {
                 t.m = m;
-                llvm::errs() << "\tcount = " << (unsigned int)m << "\n";
                 changed = 1;
             }
             i++;
@@ -192,10 +188,6 @@ void ThreadResolver::discover() {
             }
         }
     }
-
-    for (Thread &t : _threads) {
-        llvm::errs() << "thread, m=" << (unsigned int)t.m << "\n";
-    }
 }
 
 llvm::SmallVector<uint32_t, 2> ThreadResolver::routines(const SpawnInfo &sp) {
@@ -214,7 +206,6 @@ llvm::SmallVector<uint32_t, 2> ThreadResolver::routines(const SpawnInfo &sp) {
 }
 
 Thread ThreadResolver::makeChild(uint32_t parent, uint32_t site, uint32_t routine, uint32_t k) {
-    llvm::errs() << "new thread!!!! pnt = " << parent << "\n site = " << site << "\n routine = " << routine << "\n\n";
     Thread t{
         uint32_t(_threads.size()), 
         site,
@@ -230,7 +221,6 @@ Thread ThreadResolver::makeChild(uint32_t parent, uint32_t site, uint32_t routin
 
     for (const SyncEvent &e : getEventsAt(_syncEvents, site)) {
         if (e.kind == SyncKind::SPAWN) {
-            llvm::errs() << "\tsetting handlelocs.\n";
             t.handleLocs |= e.locations;
         }
     }

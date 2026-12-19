@@ -1,7 +1,3 @@
-// NOTES:
-//  - the SW stuff is wildly incomplete atm
-//  - but instead of treating mutexes as acq/rel i think LSA might be better to do.
-
 #include "MemoryModel.h"
 #include "analysis/SyncModel.h"
 #include "analysis/ThreadResolver.h"
@@ -15,6 +11,7 @@
 #include "llvm/Support/AtomicOrdering.h"
 #include <optional>
 #include "analysis/MemoryModelUtil.h"
+#include "util/Debug.h"
 
 MemoryModel::MemoryModel(const ProgramAnalysis &P, PointsToAnalysis &PTA, const ThreadResolver &TR, const OperationIndex &S,
     const std::vector<SyncEvent> &syncEvents) :
@@ -36,7 +33,6 @@ void MemoryModel::run() {
 }
 
 void MemoryModel::identifyEvents() {
-    llvm::errs() << "_syncEvents size = " << _syncEvents.size() << "\n";
     for (uint32_t i=0; i < _p.getInstructions().size(); i++) {
         const llvm::Instruction *instr = _p.getInstructions()[i];
 
@@ -99,7 +95,6 @@ void MemoryModel::identifyEvents() {
         }
 
         else if (auto syncEvent = getEventsAt(_syncEvents, i); !syncEvent.empty()) {
-            llvm::errs() << "sync at i=" << i << " size=" << syncEvent.size() << "\n";
             addSyncEvents(std::move(event), syncEvent);
             continue;
         } else {
@@ -144,9 +139,7 @@ uint32_t MemoryModel::add(MemoryEvent e) {
         for (uint32_t l : e.locations)
             _readers[l].push_back(e.id);
 
-    llvm::errs() << "event[" << _events.size() << ", kind=" << (unsigned int)e.kind << "] = " << e.instr << "\n";
-    if (e.instr != ~0u)
-        llvm::errs() << "\te.instr = " << *_p.getInstructions()[e.instr] << "\n";
+    DEBUG("New Event: {}", e.format());
     _events.push_back(std::move(e));
     return _events.back().id;
 }
@@ -219,13 +212,14 @@ void MemoryModel::addEdge(MemoryEdge e) {
     if (!_seenEdges.insert({e.from, e.to, e.rel}).second)
         return;
 
-    llvm::errs() << "Edge: " << e.from << " -> " << e.to << "\n";
     if (e.rel == Relations::PO) {
         _programOrder[e.from].push_back(e.to);
     } else if (e.rel == Relations::SW) {
         for (uint32_t t : _events[e.from].threads)
             _syncWith[t].push_back(_edges.size());
     }
+
+    DEBUG("Edge: {}", e.format());
     _edges.push_back(e);
 }
 
@@ -263,16 +257,15 @@ void MemoryModel::buildSynchronizesWith() {
     for (const SyncEvent &s : _syncEvents) {
         if (s.kind == SyncKind::SPAWN) {
             for (uint32_t t : _tr.getSpawnedAt(s.instr)) {
-                llvm::errs() << "sw edge" << "\n";
+                    DEBUG("buildSynchronizesWith: new spawn edge.");
                 addEdge({_syncOf.lookup(&s), _startEvents[t], Relations::SW});
             }
         }
 
         if (s.kind == SyncKind::JOIN) {
-            llvm::errs() << "!!!!!!!!s.kind == join\n";
             for (uint32_t t : _tr.getJoinedAt(s.instr)) {
                 if (_tr.getAllThreads()[t].fullJoin) {
-                    llvm::errs() << "join sw edge\n";
+                    DEBUG("buildSynchronizesWith: new join edge.");
                     addEdge({_exitEvents[t], _syncOf.lookup(&s), Relations::SW});
                 }
             }
@@ -280,11 +273,8 @@ void MemoryModel::buildSynchronizesWith() {
     }
 
     for (uint32_t loc : getAtomicLocations()) {
-        llvm::errs() << "atomic location: " << loc << "\n";
         if (std::optional<AtomicFlag> flag = matchAtomicFlag(loc)) {
-            llvm::errs() << "matched flag\n";
             for (uint32_t r : flag->guardedRs) {
-                llvm::errs() << "----- ATOMIC SW EDGE -----";
                 addEdge({flag->releaseEvt, r, Relations::SW});
             }
         }
@@ -321,13 +311,11 @@ std::optional<AtomicFlag> MemoryModel::matchAtomicFlag(uint32_t l) {
 
     auto it = _initEvents.find(l);
     if (it == _initEvents.end()) {
-        llvm::errs() << "matchAtomicFlag: nullopt 1\n";
         return std::nullopt;
     }
 
     std::optional<int64_t> initV = _events[it->second].constVal;
     if (!initV) {
-        llvm::errs() << "matchAtomicFlag: nullopt 2\n";
         return std::nullopt;
     }
 
@@ -336,7 +324,6 @@ std::optional<AtomicFlag> MemoryModel::matchAtomicFlag(uint32_t l) {
 
     auto wIt = _writers.find(l);
     if (wIt == _writers.end()) {
-        llvm::errs() << "matchAtomicFlag: nullopt 3\n";
         return std::nullopt;
     }
 
@@ -345,9 +332,6 @@ std::optional<AtomicFlag> MemoryModel::matchAtomicFlag(uint32_t l) {
         if (we.kind == EventKind::INIT)
             continue;
         if (we.kind == EventKind::RMW || we.locations.count() != 1 || !we.constVal) {
-            llvm::errs() << "matchAtomicFlag: nullopt 4\n";
-            llvm::errs() << "   loc count = " << we.locations.count() << "\n";
-            llvm::errs() << "   has const val = " << (we.constVal != std::nullopt) << "\n";
             return std::nullopt;
         }
         if (*we.constVal != *initV)
@@ -356,14 +340,12 @@ std::optional<AtomicFlag> MemoryModel::matchAtomicFlag(uint32_t l) {
 
     // b. store constants minus initV are on value stored on one event.
     if (setters.size() != 1) {
-        llvm::errs() << "matchAtomicFlag: nullopt 5\n";
         return std::nullopt;
     }
 
     uint32_t s = setters[0];
     uint32_t rel = getReleaseFor(s);
     if (rel == ~0u) {
-        llvm::errs() << "matchAtomicFlag: nullopt 6\n";
         return std::nullopt;
     }
 
@@ -531,8 +513,6 @@ bool MemoryModel::dominatesInThread(uint32_t t, uint32_t f, uint32_t instrA, uin
 
 llvm::SparseBitVector<> MemoryModel::reachableFrom(uint32_t t, uint32_t s) const {
     auto [it, fresh] = _reachCache.try_emplace({t, s});
-    llvm::errs() << "383\n";
-    llvm::errs() << "reachableFrom(t = " << t << ", s = " << s << "\n";
     if (fresh)
         forICFGSuccessors(_p, _tr, _tr.getAllThreads()[t], s, [&](uint32_t n) {
             it->second |= bfs(_p, _tr, _tr.getAllThreads()[t], n, nullptr);
@@ -548,12 +528,9 @@ std::optional<HBState> MemoryModel::searchHB(uint32_t threadA, uint32_t eventA, 
         return std::nullopt;
 
     // a. No thread boundary crossed, so our state is hb(a, b).
-    llvm::errs() << "searchHB eventA = " << eventA << "\n";
-    llvm::errs() << "searchHB eventB = " << eventB << "\n\n";
     if (threadA == threadB && happensBefore(eventA, eventB, threadA))
         return HBState{threadA, eventA};
 
-    llvm::errs() << "init stack: " << threadA << ", " << eventA << "\n";
     llvm::SmallVector<HBState, 16> stack{{threadA, eventA}};
     llvm::DenseSet<HBState> seen;
 
@@ -581,12 +558,9 @@ std::optional<HBState> MemoryModel::searchHB(uint32_t threadA, uint32_t eventA, 
             uint32_t single = _events[e.to].threads.size() == 1 ? _events[e.to].threads[0] : ~0u;
 
             // c. check if the event that we entered the current thread happens before the source
-            llvm::errs() << "entered = " << entered << "\n";
-            llvm::errs() << "e.from = " << e.from << "\n";
             if (single == ~0u || !happensBefore(entered, e.from, t))
                 continue;
 
-            llvm::errs() << "pushing onto stack {..., e.to = " << e.to << "\n"; 
             stack.push_back({single, e.to});
 
             if (preds)
@@ -601,8 +575,6 @@ std::optional<HBState> MemoryModel::searchHB(uint32_t threadA, uint32_t eventA, 
 bool MemoryModel::mustHappenBeforeInstr(uint32_t instrA, uint32_t instrB) const {
     uint32_t eventA = _firstInstrAt[instrA];
     uint32_t eventB = _firstInstrAt[instrB];
-    llvm::errs() << "eventA = " << eventA << "\n";
-    llvm::errs() << "eventB = " << eventB << "\n";
     return eventA != ~0u && eventB != ~0u && mustHappenBeforeEvent(eventA, eventB);
 }
 
