@@ -149,7 +149,7 @@ void ThreadResolver::discover() {
             continue;
         }
 
-        auto *site = llvm::dyn_cast<llvm::Instruction>(obj.site);
+        auto *site = llvm::dyn_cast_or_null<llvm::Instruction>(obj.site);
         uint32_t id = site ? _p.getInstrId(site) : ~0u;
         if (id == ~0u) {
             obj.singleton = false;
