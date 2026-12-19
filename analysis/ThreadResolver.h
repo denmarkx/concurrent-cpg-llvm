@@ -88,6 +88,7 @@ public:
     Count getCountInThread(int i, const Thread &t) const;
     
     bool isFullJoin(const Thread &t, uint32_t join) const;
+    bool isAncestor(uint32_t a, uint32_t b) const;
 
     const CallGraph &getCallGraph() const;
     llvm::SmallVector<uint32_t, 2> getThreadsExecuting(uint32_t instrId) const;

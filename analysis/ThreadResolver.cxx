@@ -123,7 +123,10 @@ void ThreadResolver::discover() {
             }
         }
 
+        int i =0;
         for (Thread &t : _threads) {
+            llvm::errs() << "thread " << i << "\n";
+            llvm::errs() << "\tsite = " << t.site << "\n";
             if (t.site == ~0u)
                 continue;
 
@@ -132,8 +135,10 @@ void ThreadResolver::discover() {
 
             if (m != t.m) {
                 t.m = m;
+                llvm::errs() << "\tcount = " << (unsigned int)m << "\n";
                 changed = 1;
             }
+            i++;
         }
     }
 
@@ -186,6 +191,10 @@ void ThreadResolver::discover() {
                 break;
             }
         }
+    }
+
+    for (Thread &t : _threads) {
+        llvm::errs() << "thread, m=" << (unsigned int)t.m << "\n";
     }
 }
 
@@ -266,6 +275,14 @@ llvm::SmallVector<uint32_t, 2> ThreadResolver::getJoinedAt(uint32_t join) const 
     return out;
 }
 
+bool ThreadResolver::isAncestor(uint32_t a, uint32_t b) const {
+    for (uint32_t x = _threads[b].parent; x != ~0u; x = _threads[x].parent) {
+        if (x == a)
+            return true;
+    }
+    return false;
+}
+
 /*
  * Nearest thread on path t, parent(t), ..., main at (site, routine)
 */
@@ -278,7 +295,7 @@ uint32_t ThreadResolver::getAncestor(uint32_t t, uint32_t site, uint32_t routine
 }
 
 Count ThreadResolver::getCycleFactor(int i) const {
-    return _p.getBlock(i).inCycle ? Count::W : Count::One;
+    return _p.getBlock(_p.getBlockFromInstr(i)).inCycle ? Count::W : Count::One;
 }
 
 Count ThreadResolver::getCountInThread(int i, const Thread &t) const {
