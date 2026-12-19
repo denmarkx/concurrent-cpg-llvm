@@ -4,6 +4,7 @@
 #include "analysis/SyncModel.h"
 #include "analysis/ThreadResolver.h"
 #include "analysis/RaceCandidates.h"
+#include "analysis/MHParallel.h"
 #include "andersen/PointsToAnalysis.h"
 #include "parsing/GraphParserPass.h"
 #include "parsing/Neo4jBuilder.h"
@@ -66,15 +67,18 @@ int main() {
     ThreadResolver res(analysis, _pts, index, syncEvents);
     res.run();
 
+    MHParallel mhp(analysis, _pts, res, syncEvents);
+    mhp.run();
+
     Lockset ls(analysis, _pts, res, syncEvents);
     ls.run();
 
     MemoryModel memory(analysis, _pts, res, index, syncEvents);
     memory.run();
 
-    findRaces(analysis, _pts, ls.getAccesses(), memory);
+    findRaces(analysis, _pts, ls.getAccesses(), memory, mhp);
 
-    findViolations(analysis, _pts, ls.getAccesses(), memory, syncEvents);
+    findViolations(analysis, _pts, ls.getAccesses(), memory, syncEvents, mhp);
 
     // Neo4jBuilder builder = Neo4jBuilder("neo4j", "00000000");
     // builder.persist(*nodeMgr, *subgraphMgr);

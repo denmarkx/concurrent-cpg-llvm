@@ -207,7 +207,7 @@ llvm::SmallVector<std::pair<uint32_t, bool>, 4> MemoryModel::getNextEvents(uint3
             out.push_back({_exitEvents[tId], back});
         }
 
-        forICFGSuccessors(_tr.getAllThreads()[tId], i, [&](uint32_t n) {
+        forICFGSuccessors(_p, _tr, _tr.getAllThreads()[tId], i, [&](uint32_t n) {
             stack.push_back({n, back || _p.isDomBackEdge(i, n)});
         });
     }
@@ -229,17 +229,6 @@ void MemoryModel::addEdge(MemoryEdge e) {
     _edges.push_back(e);
 }
 
-llvm::SmallVector<uint32_t, 4> MemoryModel::getCallerContinuations(const Thread &t, uint32_t f) const {
-    llvm::SmallVector<uint32_t, 4> out;
-    for (const CallEdge &e : _tr.getCallGraph().edgesInto(f)) {
-        if (e.viaPrimitive || t.exec[e.caller] == Count::Zero) continue;
-            _p.forEachSuccessor(e.site, [&](uint32_t n) {
-                out.push_back(n);
-            });
-    }
-    return out;
-}
-
 void MemoryModel::buildProgramOrder() {
     _programOrder.assign(_events.size(), {});
 
@@ -249,7 +238,7 @@ void MemoryModel::buildProgramOrder() {
 
         for (uint32_t t : e.threads) {
             llvm::SmallVector<uint32_t, 4> successors;
-            forICFGSuccessors(_tr.getAllThreads()[t], e.instr, [&](uint32_t n) {
+            forICFGSuccessors(_p, _tr,_tr.getAllThreads()[t], e.instr, [&](uint32_t n) {
                 successors.push_back(n);
             });
 
@@ -545,8 +534,8 @@ llvm::SparseBitVector<> MemoryModel::reachableFrom(uint32_t t, uint32_t s) const
     llvm::errs() << "383\n";
     llvm::errs() << "reachableFrom(t = " << t << ", s = " << s << "\n";
     if (fresh)
-        forICFGSuccessors(_tr.getAllThreads()[t], s, [&](uint32_t n) {
-            it->second |= bfs(_tr.getAllThreads()[t], n, nullptr);
+        forICFGSuccessors(_p, _tr, _tr.getAllThreads()[t], s, [&](uint32_t n) {
+            it->second |= bfs(_p, _tr, _tr.getAllThreads()[t], n, nullptr);
         });
     return it->second;
 }

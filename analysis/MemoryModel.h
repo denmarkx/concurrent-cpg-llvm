@@ -95,11 +95,6 @@ public:
     std::optional<HBState> searchHB(uint32_t threadA, uint32_t eventA, uint32_t threadB, uint32_t eventB, llvm::DenseMap<HBState, HBPredecessor>* preds) const;
     llvm::SparseBitVector<> reachableFrom(uint32_t t, uint32_t s) const;
 
-    llvm::SparseBitVector<> bfs(const Thread &t, uint32_t start, const llvm::SparseBitVector<> *part) const;
-
-    template <class F>
-    void forICFGSuccessors(const Thread &t, uint32_t i, F f) const;
-
 private:
     void identifyEvents();
 
@@ -112,7 +107,6 @@ private:
     void buildSynchronizesWith();
 
     llvm::SparseBitVector<> getAccessLocations(const llvm::Value*, llvm::Type*) const;
-    llvm::SmallVector<uint32_t, 4> getCallerContinuations(const Thread &, uint32_t) const;
     llvm::SmallVector<std::pair<uint32_t, bool>, 4> getNextEvents(uint32_t tId, llvm::ArrayRef<uint32_t> starts) const;
     std::vector<uint32_t> getAtomicLocations() const;
 
@@ -150,28 +144,39 @@ private:
     std::vector<std::vector<uint32_t>> _syncWith;
 };
 
+static llvm::SmallVector<uint32_t, 4> getCallerContinuations(const ProgramAnalysis &p, const ThreadResolver &tr, const Thread &t, uint32_t f) {
+    llvm::SmallVector<uint32_t, 4> out;
+    for (const CallEdge &e : tr.getCallGraph().edgesInto(f)) {
+        if (e.viaPrimitive || t.exec[e.caller] == Count::Zero) continue;
+            p.forEachSuccessor(e.site, [&](uint32_t n) {
+                out.push_back(n);
+            });
+    }
+    return out;
+}
+
 /*
  * Interprocedural CFG successors of instruction i of thread t.
 */
 template <class F>
-void MemoryModel::forICFGSuccessors(const Thread &t, uint32_t i, F f) const {
-    _p.forEachSuccessor(i, [&](uint32_t n) {
+static void forICFGSuccessors(const ProgramAnalysis &p, const ThreadResolver &tr, const Thread &t, uint32_t i, F f) {
+    p.forEachSuccessor(i, [&](uint32_t n) {
         f(n);
     });
 
-    for (const CallEdge &e : _tr.getCallGraph().edgesAt(i))
+    for (const CallEdge &e : tr.getCallGraph().edgesAt(i))
         if (!e.viaPrimitive && t.exec[e.callee] != Count::Zero)
-            f(_p.getFunctions()[e.callee].startInstr);
+            f(p.getFunctions()[e.callee].startInstr);
 
-    if (llvm::isa<llvm::ReturnInst>(_p.getInstructions()[i]))
-      for (uint32_t k : getCallerContinuations(t, _p.getFunctionByInstrId(i)))
+    if (llvm::isa<llvm::ReturnInst>(p.getInstructions()[i]))
+      for (uint32_t k : getCallerContinuations(p, tr, t, p.getFunctionByInstrId(i)))
         f(k);
 }
 
 /*
  * BFS over a threads ICFG. Set "part" is visited, but not expanded.
 */
-inline llvm::SparseBitVector<> MemoryModel::bfs(const Thread &t, uint32_t start, const llvm::SparseBitVector<> *part) const {
+static llvm::SparseBitVector<> bfs(const ProgramAnalysis &p, const ThreadResolver &tr, const Thread &t, uint32_t start, const llvm::SparseBitVector<> *part) {
     llvm::SparseBitVector<> seen;
     std::deque<uint32_t> q{start};
 
@@ -186,7 +191,7 @@ inline llvm::SparseBitVector<> MemoryModel::bfs(const Thread &t, uint32_t start,
         if (part && part->test(i))
             continue;
 
-        forICFGSuccessors(t, i, [&](uint32_t n) {
+        forICFGSuccessors(p, tr, t, i, [&](uint32_t n) {
             q.push_back(n);
         });
     }

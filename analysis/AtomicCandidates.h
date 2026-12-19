@@ -4,6 +4,7 @@
 #include "analysis/Lockset.h"
 #include "analysis/MemoryModel.h"
 #include "analysis/SyncModel.h"
+#include "analysis/MHParallel.h"
 #include "andersen/PointsToAnalysis.h"
 #include "program/ProgramAnalysis.h"
 #include "llvm/ADT/SmallPtrSet.h"
@@ -148,7 +149,7 @@ inline bool valid(bool w1, bool wx, bool w2) {
 }
 
 inline std::vector<AtomicCandidate> findViolations(const ProgramAnalysis &p, const PointsToAnalysis &pta, 
-    const Accesses &acc, const MemoryModel &mm, const std::vector<SyncEvent>& events) { 
+    const Accesses &acc, const MemoryModel &mm, const std::vector<SyncEvent>& events, const MHParallel &mhp) { 
 
     std::vector<AtomicCandidate> out;
 
@@ -171,6 +172,9 @@ inline std::vector<AtomicCandidate> findViolations(const ProgramAnalysis &p, con
 
         for (const Access &x : acc.all()) {
             if (!x.locations.test(r.location))
+                continue;
+
+            if (!mhp.mhp(x.instr, r.first) || !mhp.mhp(x.instr, r.second))
                 continue;
 
             if (isOrdered(mm, x.instr, r.first) || isOrdered(mm, x.instr, r.second))

@@ -1,0 +1,114 @@
+#include "MHParallel.h"
+#include "analysis/SyncModel.h"
+#include "analysis/MemoryModel.h"
+#include "analysis/ThreadResolver.h"
+#include "llvm/ADT/SparseBitVector.h"
+#include <stdint.h>
+
+MHParallel::MHParallel(const ProgramAnalysis &P, const PointsToAnalysis &PTA, ThreadResolver &TR,
+    const std::vector<SyncEvent> &events) :
+    _p(P),
+    _pta(PTA),
+    _tr(TR),
+    _events(events),
+    _reach(TR.getAllThreads().size()),
+    _regions(TR.getAllThreads().size())
+{}
+
+void MHParallel::run() {
+    for (const Thread &t : _tr.getAllThreads()) {
+        if (t.site == ~0u)
+            continue;
+
+        const Thread &parent = _tr.getAllThreads()[t.parent];
+        _reach[t.id] = bfs(_p, _tr, parent, t.site, nullptr);
+
+        if (t.fullJoin) {
+            llvm::SparseBitVector<> joinSites;
+
+            for (const SyncEvent &e : _events) {
+                if (e.kind == SyncKind::JOIN && mayJoin(e, t) && _tr.isFullJoin(t, e.instr))
+                    joinSites.set(e.instr);
+            }
+
+            _regions[t.id] = bfs(_p, _tr, parent, t.site, &joinSites);
+            _regions[t.id].intersectWithComplement(joinSites);
+        }
+
+        _regions[t.id].reset(t.site);
+        _reach[t.id].reset(t.site);
+    }
+}
+
+bool MHParallel::mhpThreads(uint32_t ta, uint32_t a, uint32_t tb, uint32_t b) const {
+    const auto threads = _tr.getAllThreads();
+    if (ta == tb)
+        return threads[ta].m == Count::W;
+
+    if (_tr.isAncestor(ta, tb)) {
+        uint32_t child = getChildOnPath(ta, tb);
+        return child == ~0u || overlapsChild(a, child);
+    }
+
+    if (_tr.isAncestor(tb, ta)) {
+        uint32_t child = getChildOnPath(tb, ta);
+        return child == ~0u || overlapsChild(b, child);
+    }
+
+    // could also be siblings maybe...
+    if (threads[ta].parent == threads[tb].parent)
+        return false;
+    
+    return !hasJoinedBeforeSpawn(ta, tb) && !hasJoinedBeforeSpawn(tb, ta);
+}
+
+bool MHParallel::mhp(uint32_t a, uint32_t b) const {
+    for (uint32_t ta : _tr.getThreadsExecuting(a)) {
+        for (uint32_t tb : _tr.getThreadsExecuting(b)) {
+            if (mhpThreads(ta, a, tb, b)) {
+                llvm::errs() << "mhp on instrs ret T\n";
+                llvm::errs() << "\t" << "[thread=" << ta << "] " << *_p.getInstructions()[a] << "\n";
+                llvm::errs() << "\t" << "[thread=" << tb << "] " << *_p.getInstructions()[b] << "\n";
+                return true;
+            }
+        }
+    }
+    return false;
+}
+
+uint32_t MHParallel::getChildOnPath(uint32_t a, uint32_t b) const {
+    const auto threads = _tr.getAllThreads();
+    uint32_t x = b;
+
+    while (threads[x].parent != a) {
+        if (!threads[x].fullJoin)
+            return ~0u;
+        x = threads[x].parent;
+    }
+    return x;
+}
+
+bool MHParallel::overlapsChild(uint32_t instrId, uint32_t child) const {
+    return _tr.getAllThreads()[child].fullJoin ?
+        _regions[child].test(instrId) : _reach[child].test(instrId);
+}
+
+bool MHParallel::hasJoinedBeforeSpawn(uint32_t a, uint32_t b) const {
+    const Thread &ta = _tr.getAllThreads()[a];
+    const Thread &tb = _tr.getAllThreads()[b];
+    if (!ta.fullJoin)
+        return false;
+
+    for (const SyncEvent &e : _events) {
+        if (e.kind != SyncKind::JOIN || !mayJoin(e, ta))
+            return false;
+
+        uint32_t f = _p.getFunctionByInstrId(e.instr);
+        if (_tr.isFullJoin(ta, e.instr) && f == _p.getFunctionByInstrId(tb.site) &&
+            _p.getDomTree(f).dominates(_p.getInstructions()[e.instr], _p.getInstructions()[tb.site])) {
+            return true;
+        }
+    }
+
+    return false;
+}

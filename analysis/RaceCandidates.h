@@ -2,6 +2,7 @@
 
 #include "analysis/Lockset.h"
 #include "analysis/MemoryModel.h"
+#include "analysis/MHParallel.h"
 #include "andersen/PointsToAnalysis.h"
 #include "program/ProgramAnalysis.h"
 #include <algorithm>
@@ -39,7 +40,7 @@ inline bool overlaps(const PointsToAnalysis &pta, const Access &a, const Access 
     return false;
 }
 
-inline std::vector<RaceCandidate> findRaces(const ProgramAnalysis &p, const PointsToAnalysis &pta, const Accesses &acc, const MemoryModel &mm) {
+inline std::vector<RaceCandidate> findRaces(const ProgramAnalysis &p, const PointsToAnalysis &pta, const Accesses &acc, const MemoryModel &mm, const MHParallel &mhp) {
     std::vector<RaceCandidate> out;
     llvm::DenseSet<std::pair<uint32_t, uint32_t>> seen;
 
@@ -70,6 +71,11 @@ inline std::vector<RaceCandidate> findRaces(const ProgramAnalysis &p, const Poin
 
                 if (seen.contains({x, y}))
                     continue;
+
+                if (!mhp.mhp(a.instr, b.instr)) {
+                    llvm::errs() << "!mhp\n";
+                    continue;
+                }
 
                 if (a.heldBefore.intersects(b.heldBefore)) {
                     llvm::errs() << "lock guard\n";
