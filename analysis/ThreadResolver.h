@@ -15,6 +15,22 @@ enum Count : uint8_t {
     W,
 };
 
+constexpr Count operator+(const Count &lhs, const Count &rhs) {
+    if (lhs == Count::Zero)
+        return rhs;
+    if (rhs == Count::Zero)
+        return lhs;
+    return Count::W;
+}
+
+constexpr Count operator*(const Count &lhs, const Count &rhs) {
+    if (lhs == Count::Zero || rhs == Count::Zero)
+        return Count::Zero;
+
+    return (lhs == Count::One && rhs == Count::One) ?
+        Count::One : Count::W;
+}
+
 struct ThreadKey {
     uint32_t site;
     uint32_t routine;
@@ -75,12 +91,14 @@ public:
     llvm::ArrayRef<uint32_t> getSpawnedAt(uint32_t site) const;
     llvm::SmallVector<uint32_t, 2> getJoinedAt(uint32_t join) const;
 
-
 private:
     llvm::SmallVector<uint32_t, 2> routines(const SpawnInfo &sp);
 
     Thread makeChild(uint32_t parent, uint32_t site, uint32_t routine, uint32_t k);
     uint32_t getAncestor(uint32_t t, uint32_t site, uint32_t routine) const;
+
+    Count getCycleFactor(int i) const;
+    Count getCountInThread(int i, const Thread &t) const;
 
     void buildCallGraph();
     void discover();

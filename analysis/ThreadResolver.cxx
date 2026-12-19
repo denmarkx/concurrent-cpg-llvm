@@ -78,26 +78,6 @@ void ThreadResolver::discover() {
         }
     }
 
-    auto cplus = [&](Count a, Count b){
-        if (a == Count::Zero)
-            return b;
-        if (b == Count::Zero)
-            return a;
-        return Count::W;
-    };
-
-    auto cx = [&](Count a, Count b){
-        if (a == Count::Zero || b == Count::Zero)
-            return Count::Zero;
-
-        return (a == Count::One && b == Count::One) ?
-            Count::One : Count::W;
-    };
-
-    auto countIfCycle = [&](uint32_t i) {
-        return _p.getBlock(_p.getBlockFromInstr(i)).inCycle ? Count::W : Count::One;
-    };
-
     bool changed = 1;
     while (changed) {
         changed = 0;
@@ -106,13 +86,13 @@ void ThreadResolver::discover() {
             std::vector<Count> next(_p.getFunctions().size(), Count::Zero);
 
             for (uint32_t e : t.entries) {
-                next[e] = cplus(next[e], t.m);
+                next[e] = next[e] + t.m;
             }
 
             for (const std::vector<uint32_t> &scc : _callGraph.sccsCallersFirst()) {
                 Count in = Count::Zero;
                 for (uint32_t f : scc) {
-                    in = cplus(in, next[f]);
+                    in = in + next[f];
                     llvm::errs() << in << "\n";
                 }
 
@@ -131,7 +111,7 @@ void ThreadResolver::discover() {
                         if (_callGraph.sccOf(e.callee) == _callGraph.sccOf(f))
                             continue;
 
-                        next[e.callee] = cplus(next[e.callee], cx(next[f], countIfCycle(e.site)));
+                        next[e.callee] = next[e.callee] + (next[f] * getCycleFactor(e.site));
                     }
                 }
             }
@@ -147,9 +127,8 @@ void ThreadResolver::discover() {
             if (t.site == ~0u)
                 continue;
 
-            Count pntL = cx(_threads[t.parent].exec[_p.getFunctionByInstrId(t.site)],
-                countIfCycle(t.site));
-            Count m = pntL == Count::One && !t.recursive ? Count::One : Count::W;
+            Count m = getCountInThread(t.site, _threads[t.parent]) == Count::One && !t.recursive
+                ? Count::One : Count::W;
 
             if (m != t.m) {
                 t.m = m;
@@ -179,7 +158,7 @@ void ThreadResolver::discover() {
 
         Count total = Count::Zero;
         for (const Thread &t : _threads) {
-            total = cx(total, cx(t.exec[_p.getFunctionByInstrId(id)], countIfCycle(id)));
+            total = total + getCountInThread(id, t);
         }
         obj.singleton = total == Count::One;
     }
@@ -284,4 +263,12 @@ uint32_t ThreadResolver::getAncestor(uint32_t t, uint32_t site, uint32_t routine
             return a;
     }
     return ~0u;
+}
+
+Count ThreadResolver::getCycleFactor(int i) const {
+    return _p.getBlock(i).inCycle ? Count::W : Count::One;
+}
+
+Count ThreadResolver::getCountInThread(int i, const Thread &t) const {
+    return t.exec[_p.getFunctionByInstrId(i)] * getCycleFactor(i);
 }
