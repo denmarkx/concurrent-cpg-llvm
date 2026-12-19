@@ -9,3 +9,4 @@ out.ll
 !files/_compile_rust.sh
 !files/*.c
 !files/*.rs
+!files/*.ll
