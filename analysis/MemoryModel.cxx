@@ -282,8 +282,10 @@ void MemoryModel::buildSynchronizesWith() {
         if (s.kind == SyncKind::JOIN) {
             llvm::errs() << "!!!!!!!!s.kind == join\n";
             for (uint32_t t : _tr.getJoinedAt(s.instr)) {
-                llvm::errs() << "join sw edge\n";
-                addEdge({_exitEvents[t], _syncOf.lookup(&s), Relations::SW});
+                if (_tr.getAllThreads()[t].fullJoin) {
+                    llvm::errs() << "join sw edge\n";
+                    addEdge({_exitEvents[t], _syncOf.lookup(&s), Relations::SW});
+                }
             }
         }
     }

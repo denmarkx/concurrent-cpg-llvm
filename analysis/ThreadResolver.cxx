@@ -176,6 +176,17 @@ void ThreadResolver::discover() {
         }
     }
 
+    for (Thread &t : _threads) {
+        if (t.site == ~0u)
+            continue;
+
+        for (const SyncEvent &e : _syncEvents) {
+            if (e.kind == SyncKind::JOIN && mayJoin(e, t) && isFullJoin(t, e.instr)) {
+                t.fullJoin = true;
+                break;
+            }
+        }
+    }
 }
 
 llvm::SmallVector<uint32_t, 2> ThreadResolver::routines(const SpawnInfo &sp) {
@@ -200,6 +211,7 @@ Thread ThreadResolver::makeChild(uint32_t parent, uint32_t site, uint32_t routin
         site,
         parent,
         Count::One,
+        false,
         false,
         {},
         {routine}
@@ -271,4 +283,57 @@ Count ThreadResolver::getCycleFactor(int i) const {
 
 Count ThreadResolver::getCountInThread(int i, const Thread &t) const {
     return t.exec[_p.getFunctionByInstrId(i)] * getCycleFactor(i);
+}
+
+/*
+ * Count of writers to loc plus any spawns that may write a handle there.
+*/
+unsigned int ThreadResolver::getWritersOf(uint32_t loc) const {
+    unsigned int n=0;
+
+    const auto &insts = _p.getInstructions();
+    for (uint32_t i=0; i < insts.size() && n < 2; i++) {
+        if (auto *store = llvm::dyn_cast<llvm::StoreInst>(insts[i])) {
+            if (_pta.ptsOf(store->getPointerOperand()).test(loc))
+                n++;
+            continue;
+        }
+
+        for (const SyncEvent &e : getEventsAt(_syncEvents, i)) {
+            if (e.kind == SyncKind::SPAWN && (*e.op)[Role::HANDLE_OUT] && e.locations.test(loc))
+                n++;
+        }
+    }
+
+    return n;
+}
+
+bool ThreadResolver::isFullJoin(const Thread &t, uint32_t join) const {
+    if (t.m != Count::One)
+        return false;
+
+    const SyncEvent *j = nullptr;
+    for (const SyncEvent &e : getEventsAt(_syncEvents, join))
+        if (e.kind == SyncKind::JOIN)
+            j = &e;
+
+    // join must read t's handle
+    if (!j || j->locations != t.handleLocs || j->locations.count() != 1) {
+        return false;
+    }
+
+    // join can have one location written
+    if (getWritersOf(j->locations.find_first()) != 1)
+        return false;
+
+    // the join must also be in the spawn's function and post-dominates the spawn
+    uint32_t f = _p.getFunctionByInstrId(join);
+    if (f != _p.getFunctionByInstrId(t.site))
+        return false;
+
+    const llvm::Instruction *joinInstr = _p.getInstructions()[join];
+    const llvm::Instruction *siteInstr = _p.getInstructions()[t.site];
+    if (joinInstr->getParent() == siteInstr->getParent())
+        return join > t.site;
+    return _p.getPostDomTree(f).dominates(joinInstr->getParent(), siteInstr->getParent());
 }

@@ -66,6 +66,7 @@ struct Thread {
     // ..but i have another alternative if this yields too many fps.
     Count m = Count::One;
     bool recursive = false;
+    bool fullJoin = false;
 
     std::vector<Count> exec;
     std::vector<uint32_t> entries;
@@ -85,6 +86,8 @@ public:
     void run();
 
     Count getCountInThread(int i, const Thread &t) const;
+    
+    bool isFullJoin(const Thread &t, uint32_t join) const;
 
     const CallGraph &getCallGraph() const;
     llvm::SmallVector<uint32_t, 2> getThreadsExecuting(uint32_t instrId) const;
@@ -100,6 +103,8 @@ private:
     uint32_t getAncestor(uint32_t t, uint32_t site, uint32_t routine) const;
 
     Count getCycleFactor(int i) const;
+
+    unsigned int getWritersOf(uint32_t loc) const;
 
     void buildCallGraph();
     void discover();
