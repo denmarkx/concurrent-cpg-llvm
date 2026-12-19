@@ -58,6 +58,16 @@ void Lockset::run() {
             _summaries[scc[0]] = summarize(scc[0]);
             continue;
         }
+
+        LockSummary s;
+        llvm::SparseBitVector<> unused;
+
+        for (uint32_t f : scc)
+            collect(f, s, unused);
+
+        s.removeAll = true;
+        for (uint32_t f : scc)
+            _summaries[f] = s;
     }
 
     // top down first
@@ -67,6 +77,16 @@ void Lockset::run() {
     }
 
     for (const std::vector<uint32_t> &scc : sccs) {
+        // calls inside a recursive component are not really met into the entry states.
+        // every member starts with no lock held and every lock the component may tae.
+        if (cg.isRecursive(scc[0])) {
+            for (uint32_t f : scc) {
+                _entryState[f].must = LockState::empty();
+                _entryState[f].may.valid = true;
+                _entryState[f].may.s |= _summaries[f].mayAcquire;
+            }
+        }
+
         for (uint32_t f : scc) {
             if (!_entryState[f].must.valid)
                 continue;
@@ -117,7 +137,10 @@ void Lockset::stateTransfer(uint32_t instrId, LockState& must, LockState &may) c
             if (!f->isDeclaration()) {
                 // good to apply the summ
                 const LockSummary &sumForF = _summaries[_p.getFuncId(f)];
-                mt.s.intersectWithComplement(sumForF.mayRelease);
+                if (sumForF.removeAll)
+                    mt.s.clear();
+                else
+                    mt.s.intersectWithComplement(sumForF.mayRelease);
                 mt.s |= sumForF.heldAtExit;
                 my.s.intersectWithComplement(sumForF.released);
                 my.s |= sumForF.mayAcquire;
@@ -142,6 +165,9 @@ void Lockset::collect(uint32_t funcId, LockSummary &s, llvm::SparseBitVector<> &
                 s.mayAcquire |= e.locations;
             if (e.kind == SyncKind::UNLOCK) {
                 s.mayRelease |= e.locations;
+
+                if (e.strong)
+                    strongUnlocks.set(e.lockLocation);
             }
         }
     }
@@ -154,6 +180,7 @@ void Lockset::collect(uint32_t funcId, LockSummary &s, llvm::SparseBitVector<> &
         s.mayAcquire |= c.mayAcquire;
         s.mayRelease |= c.mayRelease;
         strongUnlocks |= c.released;
+        s.removeAll |= c.removeAll;
     }
 }
 

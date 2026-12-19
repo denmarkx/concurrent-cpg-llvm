@@ -27,6 +27,7 @@ struct LockSummary {
     llvm::SparseBitVector<> mayRelease;
     llvm::SparseBitVector<> mayAcquire;
     llvm::SparseBitVector<> heldAtExit;
+    bool removeAll = false;
 };
 
 // TODO: move ts out of here
