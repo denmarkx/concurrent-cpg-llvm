@@ -97,6 +97,9 @@ public:
 
 private:
     void discoverMainThread();
+    void computeCounts();
+    void makeSingleton();
+    void resolveStrong();
 
     llvm::SmallVector<uint32_t, 2> routines(const SpawnInfo &sp);
 

@@ -11,7 +11,13 @@ ThreadResolver::ThreadResolver(const ProgramAnalysis &P, PointsToAnalysis &PTA, 
 
 void ThreadResolver::run() {
     buildCallGraph();
+    discoverMainThread();
     discover();
+    computeCounts();
+    makeSingleton();
+    resolveStrong();
+
+    INFO("Number of Threads: {}", _threads.size());
 }
 
 void ThreadResolver::buildCallGraph() {
@@ -44,8 +50,6 @@ void ThreadResolver::discoverMainThread() {
 }
 
 void ThreadResolver::discover() {
-    discoverMainThread();
-    
     std::deque<uint32_t> work{0};
 
     while (!work.empty()) {
@@ -79,7 +83,9 @@ void ThreadResolver::discover() {
             }
         }
     }
+}
 
+void ThreadResolver::computeCounts() {
     bool changed = 1;
     while (changed) {
         changed = 0;
@@ -137,7 +143,9 @@ void ThreadResolver::discover() {
             i++;
         }
     }
+}
 
+void ThreadResolver::makeSingleton() {
     // A lock can be in the must set iff the analiss knows which mutex it is.
     // ..thus, we need to somehow identify stack/heap objs as these "singletons"
     // otherwise, we cannot assume that its allocation site runs at most once.
@@ -163,7 +171,24 @@ void ThreadResolver::discover() {
         }
         obj.singleton = total == Count::One;
     }
+}
 
+llvm::SmallVector<uint32_t, 2> ThreadResolver::routines(const SpawnInfo &sp) {
+    llvm::SmallVector<uint32_t, 2> out;
+    for (const llvm::Function *f : sp.routines)
+        if (!f->isDeclaration())
+            out.push_back(_p.getFuncId(f));
+
+        if (!out.empty())
+            return out;
+
+        for (const llvm::Function *f : _pta.escaped)
+            if (!f->isDeclaration() && f->arg_size() <= 1)
+                out.push_back(_p.getFuncId(f));
+      return out;
+}
+
+void ThreadResolver::resolveStrong() {
     // for sync events, its important to denote if its over-approx'd or not.
     for (SyncEvent &e : _syncEvents) {
         if (e.locations.count() != 1)
@@ -188,21 +213,6 @@ void ThreadResolver::discover() {
             }
         }
     }
-}
-
-llvm::SmallVector<uint32_t, 2> ThreadResolver::routines(const SpawnInfo &sp) {
-    llvm::SmallVector<uint32_t, 2> out;
-    for (const llvm::Function *f : sp.routines)
-        if (!f->isDeclaration())
-            out.push_back(_p.getFuncId(f));
-
-        if (!out.empty())
-            return out;
-
-        for (const llvm::Function *f : _pta.escaped)
-            if (!f->isDeclaration() && f->arg_size() <= 1)
-                out.push_back(_p.getFuncId(f));
-      return out;
 }
 
 Thread ThreadResolver::makeChild(uint32_t parent, uint32_t site, uint32_t routine, uint32_t k) {
