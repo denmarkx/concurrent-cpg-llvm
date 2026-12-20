@@ -1,4 +1,5 @@
 #include "ProgramAnalysis.h"
+#include "llvm/IR/Instructions.h"
 #include "llvm/IR/Module.h"
 #include "llvm/ADT/SCCIterator.h"
 
@@ -114,3 +115,11 @@ unsigned int ProgramAnalysis::getNumBlocks() const {
     return _blocks.size();
 }
 
+const llvm::SmallVector<uint32_t, 2> ProgramAnalysis::getReturns(uint32_t funcId) const {
+    llvm::SmallVector<uint32_t, 2> out;
+    const FunctionInfo &fi = _functions[funcId];
+    for (uint32_t b = fi.startBlock; b < fi.endBlock; b++)
+        if (llvm::isa<llvm::ReturnInst>(_instrs[_blocks[b].endInstr]))
+            out.push_back(_blocks[b].endInstr);
+    return out;
+}

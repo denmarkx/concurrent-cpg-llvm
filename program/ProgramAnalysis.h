@@ -39,6 +39,7 @@ public:
     const BlockInfo &getBlock(uint32_t blockId) const;
     const std::vector<FunctionInfo>& getFunctions() const;
     const std::vector<const llvm::Instruction*>& getInstructions() const;
+    const llvm::SmallVector<uint32_t, 2> getReturns(uint32_t funcId) const;
 
     const llvm::DominatorTree &getDomTree(uint32_t funcId) const;
     const llvm::PostDominatorTree &getPostDomTree(uint32_t funcId) const;

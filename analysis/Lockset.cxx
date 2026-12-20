@@ -236,9 +236,24 @@ LockSummary Lockset::summarize(uint32_t funcId) {
     llvm::SparseBitVector<> strongUnlocks;
 
     collect(funcId, s, strongUnlocks);
+    analyze(funcId, LockState::empty(), LockState{true, strongUnlocks});
 
     bool first = true;
     llvm::SparseBitVector<> mayAtExit;
+    for (uint32_t r : _p.getReturns(funcId)) {
+        auto st = _stateBeforeInstr.find(r);
+        if (st == _stateBeforeInstr.end())
+            continue;
+
+        if (first) {
+            s.heldAtExit = st->second.must.s;
+            first = false;
+        } else {
+            s.heldAtExit &= st->second.must.s;
+        }
+        mayAtExit |= st->second.may.s;
+    }
+
     s.released = strongUnlocks;
     s.released.intersectWithComplement(mayAtExit);
     return s;
