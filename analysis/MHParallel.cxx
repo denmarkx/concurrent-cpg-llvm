@@ -57,10 +57,11 @@ bool MHParallel::mhpThreads(uint32_t ta, uint32_t a, uint32_t tb, uint32_t b) co
     }
 
     // could also be siblings maybe...
-    if (threads[ta].parent == threads[tb].parent)
-        return false;
-    
-    return !hasJoinedBeforeSpawn(ta, tb) && !hasJoinedBeforeSpawn(tb, ta);
+    if (threads[ta].parent == threads[tb].parent) {
+        return !hasJoinedBeforeSpawn(ta, tb) && !hasJoinedBeforeSpawn(tb, ta);
+    }
+
+    return true;
 }
 
 bool MHParallel::mhp(uint32_t a, uint32_t b) const {
@@ -102,7 +103,7 @@ bool MHParallel::hasJoinedBeforeSpawn(uint32_t a, uint32_t b) const {
 
     for (const SyncEvent &e : _events) {
         if (e.kind != SyncKind::JOIN || !mayJoin(e, ta))
-            return false;
+            continue;
 
         uint32_t f = _p.getFunctionByInstrId(e.instr);
         if (_tr.isFullJoin(ta, e.instr) && f == _p.getFunctionByInstrId(tb.site) &&
