@@ -2,7 +2,10 @@
 #include "analysis/AtomicUtil.h"
 #include "analysis/SyncModel.h"
 #include "llvm/ADT/STLExtras.h"
+#include "llvm/ADT/SmallVector.h"
 #include "util/Debug.h"
+
+#include <algorithm>
 #include <initializer_list>
 
 MayRelations::MayRelations(const ProgramAnalysis &P, const ThreadResolver &TR, const MemoryModel &MM,
@@ -30,6 +33,7 @@ void MayRelations::run() {
     INFO("MAY_SW: {}", countRel(MayRelation::MAY_SW));
     INFO("MAY_RF: {}", countRel(MayRelation::MAY_RF));
     INFO("MAY_MO: {}", countRel(MayRelation::MAY_MO));
+    INFO("MUST_MO: {}", countRel(MayRelation::MUST_MO));
 }
 
 /*
@@ -81,11 +85,69 @@ void MayRelations::buildSW() {
  * ..unless the read must HB the write.
 */
 void MayRelations::buildRF() {
+    for (const Access &r : _accesses.all()) {
+        if (!r.atomic || !r.isRead)
+            continue;
 
+        for (const Access &w : _accesses.all()) {
+            if (!w.isWrite || !w.locations.intersects(r.locations))
+                continue;
+            if (w.instr == r.instr && !isCrossThread(w.instr, r.instr))
+                continue;
+            if (_mm.mustHappenBeforeInstr(r.instr, w.instr))
+                continue;
+            _edges.push_back({w.instr, r.instr, MayRelation::MAY_RF});
+        }
+    }
 }
 
+/*
+ * Builds MUST_MO and MAY_MO. MUST_MO when a write to one atomic location
+ * must happen before the other, MAY_MO when neither must.
+*/
 void MayRelations::buildMO() {
+    for (const auto &[obj, ids] : _accesses.getByObject()) {
+        llvm::SmallVector<const Access*, 8> writes;
+        bool atomicLoc = false;
 
+        for (uint32_t k :ids) {
+            const Access &a = _accesses.all()[k];
+            atomicLoc |= a.atomic;
+            if (a.isWrite) {
+                writes.push_back(&a);
+            }
+        }
+
+        if (!atomicLoc)
+            continue;
+
+        for (size_t i=0; i < writes.size(); i++) {
+            for (size_t j=i; j < writes.size(); j++) {
+                const Access &a = *writes[i];
+                const Access &b = *writes[j];
+
+                if (!a.locations.intersects(b.locations))
+                    continue;
+
+                if (i == j) {
+                    if (isCrossThread(a.instr, b.instr))
+                        _edges.push_back({a.instr, a.instr, MayRelation::MAY_MO});
+                    continue;
+                }
+
+                if (_mm.mustHappenBeforeInstr(a.instr, b.instr))
+                    _edges.push_back({a.instr, b.instr, MayRelation::MUST_MO});
+                else if (_mm.mustHappenBeforeInstr(b.instr, a.instr))
+                    _edges.push_back({b.instr, a.instr, MayRelation::MUST_MO});
+                else
+                    _edges.push_back({
+                        std::min(a.instr, b.instr),
+                        std::max(a.instr, b.instr),
+                        MayRelation::MAY_MO
+                    });
+            }
+        }
+    }
 }
 
 bool MayRelations::isCrossThread(uint32_t x, uint32_t y) const {
