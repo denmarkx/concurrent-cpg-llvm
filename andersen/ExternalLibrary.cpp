@@ -231,19 +231,16 @@ bool Andersen::addConstraintForExternalLibrary(const CallBase *cs, const Functio
 
 bool Andersen::addConstraintForPrimitive(const CallBase *cs, const Function *f) {
   if (!_primitives) {
-    llvm::errs() << "!_prims\n";
     return false;
   }
 
   const Operation *p = _primitives->lookup(*f);
-  if (!p) {
-    llvm::errs() << "!p\n";
+  if (!p)
     return false;
-  }
 
   // TODO: wrapper promo
-  // const Operation *v = _primitives->lookup(*cs->getFunction());
-  // if (v) return true;
+  const Operation *v = _primitives->lookup(*cs->getFunction());
+  if (v && v->fromWrapper) return true;
 
   switch(p->event) {
     case Event::THREAD_SPAWN: {

@@ -1,8 +1,10 @@
 #pragma once
 
+#include "program/ProgramAnalysis.h"
 #include "llvm/ADT/StringMap.h"
 #include "llvm/IR/Function.h"
 #include "llvm/ADT/StringSwitch.h"
+#include "llvm/IR/InstrTypes.h"
 #include <array>
 #include <optional>
 #include <string>
@@ -36,6 +38,8 @@ struct Operation {
     std::string symbol;
     Event event = Event::NONE;
     std::array<std::optional<ArgRef>, size_t(Role::COUNT)> roles;
+    bool conditional = false;
+    bool fromWrapper = false;
 
     const std::optional<ArgRef> &operator[](Role r) const {
         return roles[size_t(r)];
@@ -49,9 +53,14 @@ struct Step {
 
 class OperationIndex {
 public:
-    OperationIndex(std::string);
+    OperationIndex(std::string, const ProgramAnalysis &P);
 
     const Operation *lookup(const llvm::Function&) const;
+
+private:
+    bool promoteWrappers();
+    const llvm::CallBase* findSinglePrimitive(const llvm::Function &f) const;
+    const bool remapParameters(const llvm::CallBase &inner, ArgRef &r);
 
 private:
     inline std::optional<Role> role_from_str(llvm::StringRef str) {
@@ -66,4 +75,5 @@ private:
 
 private:
     llvm::StringMap<Operation> _operations;
+    const ProgramAnalysis& _p;
 };

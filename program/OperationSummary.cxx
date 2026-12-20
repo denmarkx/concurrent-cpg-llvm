@@ -1,10 +1,15 @@
 #include "OperationSummary.h"
+#include "program/ProgramAnalysis.h"
+#include "llvm/ADT/StringRef.h"
+#include "llvm/IR/Argument.h"
 #include "llvm/IR/Function.h"
+#include "llvm/IR/InstIterator.h"
+#include "llvm/IR/InstrTypes.h"
 
 #include <optional>
 #include <yaml-cpp/yaml.h>
 
-OperationIndex::OperationIndex(std::string file) {
+OperationIndex::OperationIndex(std::string file, const ProgramAnalysis &P) : _p(P) {
     YAML::Node data = YAML::LoadFile(file);
     for (const auto &x : data) {
         unsigned int event = x["event"].as<unsigned int>();
@@ -25,6 +30,8 @@ OperationIndex::OperationIndex(std::string file) {
 
         _operations[summary.symbol] = summary;
     }
+
+    promoteWrappers();
 }
 
 const Operation* OperationIndex::lookup(const llvm::Function &f) const {
@@ -37,4 +44,86 @@ const Operation* OperationIndex::lookup(const llvm::Function &f) const {
 
     auto it = _operations.find(f.getName());
     return it != _operations.end() ? &it->second : nullptr;
+}
+
+bool OperationIndex::promoteWrappers() {
+    bool changed = false;
+    bool again = true;
+
+    while(again) {
+        again = false;
+
+        for (const FunctionInfo &fi : _p.getFunctions()) {
+            const llvm::Function &f = *fi.f;
+            if (lookup(f))
+                continue;
+            
+            const llvm::CallBase *inner = findSinglePrimitive(f);
+            if (!inner)
+                continue;
+
+            Operation x = *lookup(*inner->getCalledFunction());
+            bool valid = true;
+            for (std::optional<ArgRef> &r : x.roles) {
+                if (r)
+                    valid = valid && remapParameters(*inner, *r);
+            }
+
+            if (!valid)
+                continue;
+
+            // Identify if the call's block post-doms the entry:
+            x.conditional = x.conditional ||
+                !_p.getPostDomTree(_p.getFuncId(&f)).dominates(inner->getParent(), &f.getEntryBlock());
+
+
+            // Fairly confident that we can do this after everything..
+            llvm::StringRef s = f.getName();
+            s.consume_front("\1");
+            x.symbol = s;
+            x.fromWrapper = true;
+            _operations[x.symbol] = std::move(x);
+
+            again = true;
+            changed = true;
+        }
+    }
+
+    return changed;
+}
+
+/*
+ * Attempts to find a direct call whose callee is a primitive.
+*/
+const llvm::CallBase* OperationIndex::findSinglePrimitive(const llvm::Function &f) const {
+    const llvm::CallBase *found = nullptr;
+
+    for (const llvm::Instruction &i : llvm::instructions(f)) {
+        if (auto *cb = llvm::dyn_cast<llvm::CallBase>(&i)) {
+            if (const llvm::Function *c = cb->getCalledFunction(); c && lookup(*c)) {
+                if (found)
+                    return nullptr;
+                found = cb;
+            }
+        }
+    }
+
+    return found;
+}
+
+/*
+ * Rewrites one operand of an inner call as an operand of the wrapper.
+*/
+const bool OperationIndex::remapParameters(const llvm::CallBase &inner, ArgRef &r) {
+    if (r.index >= inner.arg_size())
+        return false;
+
+    auto *arg = llvm::dyn_cast<llvm::Argument>(
+        inner.getArgOperand(r.index)->stripPointerCasts()
+    );
+    if (!arg)
+        return false;
+
+    r.index = arg->getArgNo();
+    return true;
 }

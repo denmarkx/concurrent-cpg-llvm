@@ -191,7 +191,7 @@ llvm::SmallVector<uint32_t, 2> ThreadResolver::routines(const SpawnInfo &sp) {
 void ThreadResolver::resolveStrong() {
     // for sync events, its important to denote if its over-approx'd or not.
     for (SyncEvent &e : _syncEvents) {
-        if (e.locations.count() != 1)
+        if (e.op->conditional || e.locations.count() != 1 || !e.hasSingleCallee)
             continue;
 
         uint32_t loc = e.locations.find_first();

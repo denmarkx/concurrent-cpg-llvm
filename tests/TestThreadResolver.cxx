@@ -8,7 +8,7 @@
 
 int main() {
     const ProgramAnalysis &p = loadFile("../tests/ir/threads.ll");
-    OperationIndex index("../test.yaml");
+    OperationIndex index("../test.yaml", p);
     PointsToAnalysis pta(p, index);
     pta.run();
 

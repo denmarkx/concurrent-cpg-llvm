@@ -26,6 +26,7 @@ struct SyncEvent {
     llvm::SparseBitVector<> locations;
     uint32_t lockLocation = ~0u;
     bool strong = false;
+    bool hasSingleCallee = false;
 };
 
 std::vector<SyncEvent> buildSyncEvents(const ProgramAnalysis &p, const PointsToAnalysis &pta, const OperationIndex &s);

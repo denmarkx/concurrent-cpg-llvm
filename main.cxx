@@ -23,7 +23,7 @@ int main() {
     llvm::LLVMContext ctx;
     llvm::SMDiagnostic error;
     
-    std::unique_ptr<llvm::Module> module = llvm::parseIRFile("files/atomic_test_b.ll", error, ctx);
+    std::unique_ptr<llvm::Module> module = llvm::parseIRFile("files/wrapper_test.ll", error, ctx);
 
     if (!module) {
         error.print("", llvm::errs());
@@ -41,7 +41,7 @@ int main() {
     ProgramAnalysis analysis;
     analysis.index(*module);
 
-    OperationIndex index("test.yaml");
+    OperationIndex index("test.yaml", analysis);
 
     PointsToAnalysis _pts(analysis, index);
     _pts.run();
