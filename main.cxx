@@ -1,6 +1,7 @@
 #include "analysis/AtomicCandidates.h"
 #include "analysis/Lockset.h"
 #include "analysis/MemoryModel.h"
+#include "analysis/MemoryModelRelations.h"
 #include "analysis/SyncModel.h"
 #include "analysis/ThreadResolver.h"
 #include "analysis/RaceCandidates.h"
@@ -63,6 +64,9 @@ int main() {
     findRaces(analysis, _pts, ls.getAccesses(), memory, mhp);
 
     findViolations(analysis, _pts, ls.getAccesses(), memory, syncEvents, mhp);
+
+    MayRelations mr(analysis, res, memory, syncEvents, ls.getAccesses());
+    mr.run();
 
     // Neo4jBuilder builder = Neo4jBuilder("neo4j", "00000000");
     // builder.persist(*nodeMgr, *subgraphMgr);

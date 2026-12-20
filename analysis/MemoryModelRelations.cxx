@@ -1,0 +1,103 @@
+#include "MemoryModelRelations.h"
+#include "analysis/AtomicUtil.h"
+#include "analysis/SyncModel.h"
+#include "llvm/ADT/STLExtras.h"
+#include "util/Debug.h"
+#include <initializer_list>
+
+MayRelations::MayRelations(const ProgramAnalysis &P, const ThreadResolver &TR, const MemoryModel &MM,
+    const std::vector<SyncEvent> &events, const Accesses &access):
+    _p(P),
+    _tr(TR),
+    _mm(MM),
+    _events(events),
+    _accesses(access)
+    {}
+
+void MayRelations::run() {
+    buildSW();
+    buildRF();
+    buildMO();
+
+    auto countRel = [&](MayRelation r) {
+        int c = 0;
+        for (const MayEdge &e : _edges)
+            if (e.rel == r)
+                c++;
+        return c;
+    };
+
+    INFO("MAY_SW: {}", countRel(MayRelation::MAY_SW));
+    INFO("MAY_RF: {}", countRel(MayRelation::MAY_RF));
+    INFO("MAY_MO: {}", countRel(MayRelation::MAY_MO));
+}
+
+/*
+ * Pairs a release event and acquire-event on a common object in two threads.
+ *     Unlock -> Lock
+*/
+void MayRelations::buildSW() {
+    // First, actual primitives..
+    auto pairs = [&](SyncKind from, std::initializer_list<SyncKind> to) {
+        for (const SyncEvent &x : _events) {
+            if (x.kind != from)
+                continue;
+
+            for (const SyncEvent &y : _events) {
+                if (!llvm::is_contained(to, y.kind) || !x.locations.intersects(y.locations))
+                    continue;
+
+                if (isCrossThread(x.instr, y.instr))
+                    _edges.push_back({x.instr, y.instr, MayRelation::MAY_SW});
+            }
+        }
+    };
+
+    pairs(SyncKind::UNLOCK, {SyncKind::LOCK});
+
+    // Second, actual atomics.
+    for (const Access &w : _accesses.all()) {
+        if (!w.atomic || !w.isWrite)
+            continue;
+
+        if (!AtomicUtil::isRelease(AtomicUtil::getOrderings(_p.getInstructions()[w.instr]).first))
+            continue;
+
+        for (const Access &r : _accesses.all()) {
+            if (!r.atomic || !r.isRead || !w.locations.intersects(r.locations))
+                continue;
+
+            if (!AtomicUtil::isAcquire(AtomicUtil::getOrderings(_p.getInstructions()[r.instr]).second))
+                continue;
+
+            if (isCrossThread(w.instr, r.instr))
+                _edges.push_back({w.instr, r.instr, MayRelation::MAY_SW});
+        }
+    }
+}
+
+/*
+ * Atomic read may read from a write to a common location..
+ * ..unless the read must HB the write.
+*/
+void MayRelations::buildRF() {
+
+}
+
+void MayRelations::buildMO() {
+
+}
+
+bool MayRelations::isCrossThread(uint32_t x, uint32_t y) const {
+    for (uint32_t tx : _tr.getThreadsExecuting(x)) {
+        for (uint32_t ty : _tr.getThreadsExecuting(y)) {
+            if (tx != ty || _tr.getAllThreads()[tx].m == Count::W)
+                return true;
+        }
+    }
+    return false;
+}
+
+bool MayRelations::reachesIn(uint32_t from, uint32_t to) const {
+    return false;
+}

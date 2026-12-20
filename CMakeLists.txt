@@ -8,7 +8,7 @@ set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
 set(CMAKE_EXTENSIONS OFF)
-set(CMAKE_CXX_COMPILER "clang++")
+set(CMAKE_CXX_COMPILER "clang++-21")
 
 find_package(LLVM 21.1.8 REQUIRED CONFIG)
 find_package(yaml-cpp REQUIRED)
@@ -41,6 +41,7 @@ set(SOURCES
     analysis/MemoryModel.cxx
     analysis/Lockset.cxx
     analysis/MHParallel.cxx
+    analysis/MemoryModelRelations.cxx
 )
 
 add_library(CCPG_A STATIC ${SOURCES})
