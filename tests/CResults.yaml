@@ -1,0 +1,66 @@
+race_basic:
+  races: 1
+  atomicity: 0
+safe_locked:
+  races: 0
+  atomicity: 0
+two_mutexes:
+  races: 1
+  atomicity: 0
+join_order:
+  races: 0
+  atomicity: 0
+spawn_then_read:
+  races: 1
+  atomicity: 0
+sibling_order:
+  races: 0
+  atomicity: 0
+loop_spawn:
+  races: 1
+  atomicity: 0
+join_loop:
+  races: 2
+  atomicity: 0
+helper_access:
+  races: 2
+  atomicity: 1
+lock_in_caller:
+  races: 0
+  atomicity: 0
+heap_lock:
+  races: 2
+  atomicity: 1
+wrapper:
+  races: 0
+  atomicity: 0
+fnptr_spawn:
+  races: 2
+  atomicity: 0
+shared_stack:
+  races: 1
+  atomicity: 0
+check_then_act:
+  races: 2
+  atomicity: 1
+atom_locked:
+  races: 0
+  atomicity: 0
+lost_update:
+  races: 2
+  atomicity: 1
+mhp_req:
+  races: 0
+  atomicity: 0
+spawn_self:
+  races: 1
+  atomicity: 0
+recursive_unlock:
+  races: 1
+  atomicity: 0
+recursive_after_join:
+  races: 0
+  atomicity: 0
+lock_helper:
+  races: 0
+  atomicity: 0

@@ -12,9 +12,24 @@
 #include "program/ProgramAnalysis.h"
 
 #include <cassert>
+#include <format>
 #include <memory>
 #include <set>
 #include <string>
+
+template <typename... Args>
+void _assert(const char* expr, std::format_string<Args...> fmt, Args&&... args) {
+    auto msg = std::format(fmt, std::forward<Args>(args)...);
+
+    std::fprintf(stderr, "\x1b[38;2;255;138;138mAssertion: (%s), %s\x1b[0m\n\n",
+        expr, msg.c_str());
+    std::abort();
+}
+
+#define assertf(expr, fmt, ...) \
+    (static_cast<bool>(expr) \
+        ? void(0) \
+        : _assert(#expr, fmt __VA_OPT__(,) __VA_ARGS__))
 
 static std::unique_ptr<llvm::LLVMContext> _ctx;
 static std::unique_ptr<llvm::Module> _m;

@@ -3,7 +3,7 @@
 build/
 files/*
 .cache/
-out.ll
+*.ll
 .DS_Store
 
 !files/_compile_rust.sh
