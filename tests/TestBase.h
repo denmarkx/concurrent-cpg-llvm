@@ -1,14 +1,20 @@
 #pragma once
 
+#include "llvm/ADT/SparseBitVector.h"
+#include "llvm/ADT/StringRef.h"
+#include "llvm/IR/Instruction.h"
 #include "llvm/IR/LLVMContext.h"
 #include "llvm/IR/Module.h"
 #include "llvm/IRReader/IRReader.h"
 #include "llvm/Support/SourceMgr.h"
 #include "llvm/IR/InstIterator.h"
+#include "andersen/PointsToAnalysis.h"
 #include "program/ProgramAnalysis.h"
 
 #include <cassert>
 #include <memory>
+#include <set>
+#include <string>
 
 static std::unique_ptr<llvm::LLVMContext> _ctx;
 static std::unique_ptr<llvm::Module> _m;
@@ -50,4 +56,28 @@ inline const llvm::Value *value(llvm::StringRef fName, llvm::StringRef name) {
 inline uint32_t instID(llvm::StringRef fName, llvm::StringRef name) {
     const auto *instr = llvm::dyn_cast<llvm::Instruction>(value(fName, name));
     return _p->getInstrId(instr);
+}
+
+inline std::set<std::string> sites(const PointsToAnalysis &pta, const llvm::SparseBitVector<> &s) {
+    std::set<std::string> out;
+    for (uint32_t loc : s) {
+        const PtsObj &obj = pta.objs[pta.locs[loc].objectId];
+        std::string n = obj.site ? obj.site->getName().str() : "";
+        if (pta.locs[loc].offset) {
+            n += "+" + std::to_string(pta.locs[loc].offset);
+        }
+        out.insert(n);
+    }
+    return out;
+}
+
+inline uint32_t storeTo(llvm::StringRef f, llvm::StringRef g, unsigned int k=0) {
+    for (const llvm::Instruction &instr : llvm::instructions(func(f))) {
+        if (auto *store = llvm::dyn_cast<llvm::StoreInst>(&instr)) {
+            if (store->getPointerOperand()->getName() == g && k-- == 0)
+                return _p->getInstrId(&instr);
+        }
+    }
+    assert(false && "No store found.");
+    return ~0u;
 }
