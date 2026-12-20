@@ -13,10 +13,6 @@
 #include <yaml-cpp/yaml.h>
 
 int main(int argc, char **argv) {
-    llvm::errs() << argc << "\n";
-    llvm::errs() << argc << "\n";
-    llvm::errs() << argv[0] << "\n";
-    llvm::errs() << argv[1] << "\n";
     std::string program_file = std::string(argv[1]);
     std::string program_name = program_file.substr(0, program_file.size()-3);
     llvm::errs() << program_name << "\n";
@@ -48,7 +44,7 @@ int main(int argc, char **argv) {
     unsigned int numRaces = x["races"].as<unsigned int>();
     unsigned int numAtomicity = x["atomicity"].as<unsigned int>();
 
-    assertf(races.size() == numRaces, "real ({}) != reported ({})", races.size(), numRaces);
-    assertf(atomicity.size() == numAtomicity, "real ({}) != reported ({})", atomicity.size(), numAtomicity);
+    assertf(races.size() == numRaces, "real ({}) != reported ({})", numRaces, races.size());
+    assertf(atomicity.size() == numAtomicity, "real ({}) != reported ({})", numAtomicity, atomicity.size());
     return 0;
 }

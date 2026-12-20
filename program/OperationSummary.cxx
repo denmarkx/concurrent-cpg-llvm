@@ -42,7 +42,14 @@ const Operation* OperationIndex::lookup(const llvm::Function &f) const {
     // im pretty sure we also have to account for __imp_ and
     // i think 32-bit targets suffix with something.
 
-    auto it = _operations.find(f.getName());
+    llvm::StringRef symbol = f.getName();
+    if (symbol.consume_front("\1")) {
+        if (char prefix = f.getParent()->getDataLayout().getGlobalPrefix())
+            symbol.consume_front(llvm::StringRef(&prefix, 1));
+        symbol = symbol.take_until([](char c) { return c == '$'; });
+    }
+
+    auto it = _operations.find(symbol);
     return it != _operations.end() ? &it->second : nullptr;
 }
 
