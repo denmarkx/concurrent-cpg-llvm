@@ -287,6 +287,7 @@ void MemoryModel::buildSynchronizesWith() {
 
     buildSemaphoreEdges();
     buildBarrierEdges();
+    buildOnceEdges();
 }
 
 /*
@@ -373,6 +374,26 @@ void MemoryModel::buildBarrierEdges() {
             for (auto [eb, tb] : arrivals) {
                 if (ta != tb)
                     addEdge({ea, eb, Relations::SW, ta, tb});
+            }
+        }
+    }
+}
+
+/*
+ * For every instruction inside the init routine (I)
+ * there exists I -> to every strong once call on the same flag.
+*/
+void MemoryModel::buildOnceEdges() {
+    for (const MemoryEvent &a : _events) {
+        if (a.instr == ~0u || a.threads.empty())
+            continue;
+        // TODO: need to get the once flag..but perhaps we can encode that in the thread resolver?
+        for (const SyncEvent &o : _syncEvents) {
+            if (o.kind == SyncKind::ONCE && o.strong) { // TODO: need to check the flag against lock location
+                // for (uint32_t ta : a.threads) {
+                    // for (uint32_t to : _events[_syncOf.lookup(&o)].threads)
+                        // addEdge({a.id, _syncOf.lookup(&o), Relations::SW, ta, to});
+                // }
             }
         }
     }

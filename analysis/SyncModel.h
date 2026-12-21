@@ -24,6 +24,7 @@ enum class SyncKind {
     SEM_WAIT,
     SEM_POST,
     BARRIER_WAIT,
+    ONCE,
 };
 
 struct SyncEvent {
@@ -60,6 +61,7 @@ constexpr auto PrimitiveToSyncKind = []() {
     map[to_idx(Event::SEM_WAIT)] = SyncKind::SEM_WAIT;
     map[to_idx(Event::SEM_POST)] = SyncKind::SEM_POST;
     map[to_idx(Event::BARRIER_WAIT)] = SyncKind::BARRIER_WAIT;
+    map[to_idx(Event::ONCE)] = SyncKind::ONCE;
     return map;
 }();
 
