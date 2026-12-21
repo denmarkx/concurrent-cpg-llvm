@@ -301,7 +301,9 @@ void MemoryModel::buildSemaphoreEdges() {
             semaphores.set(e.lockLocation);
 
     for (uint32_t l : semaphores) {
-        // TODO: need to check for sem init's value.
+        if (getInitValue(SyncKind::SEM_INIT, l) != 0)
+            continue;
+
         const SyncEvent *post = nullptr;
         bool valid = true;
 
@@ -344,7 +346,9 @@ void MemoryModel::buildBarrierEdges() {
             barriers.set(e.lockLocation);
 
     for (uint32_t l : barriers) {
-        // TODO barrier init is loc.
+        std::optional<int64_t> n = getInitValue(SyncKind::BARRIER_INIT, l);
+        if (!n)
+            continue;
 
         llvm::SmallVector<std::pair<uint32_t, uint32_t>, 8> arrivals;
         bool valid = true;
@@ -368,7 +372,8 @@ void MemoryModel::buildBarrierEdges() {
             }
         }
 
-        // TODO: need to check again that arrivals matches the last arg of barrier init.
+        if (!valid || int64_t(arrivals.size()) != *n)
+            continue;
 
         for (auto [ea, ta] : arrivals) {
             for (auto [eb, tb] : arrivals) {
@@ -748,5 +753,35 @@ std::optional<GuardEdge> MemoryModel::guardsOnEqual(uint32_t r, int64_t v1) cons
                     return GuardEdge{br->getParent(), br->getSuccessor(eq ? 0 : 1)};
         }
     }
+    return std::nullopt;
+}
+
+/*
+ * Gets the constant initial value given to some location by an init event.
+ * Init event refers to things like "pthread_barrier_init" or sem_init
+*/
+std::optional<int64_t> MemoryModel::getInitValue(SyncKind kind, uint32_t loc) const {
+    const SyncEvent *evt = nullptr;
+    for (const SyncEvent &e : _syncEvents) {
+        if (e.kind != kind || !e.locations.test(loc))
+            continue;
+        if (evt || !e.strong || e.lockLocation != loc)
+            return std::nullopt;
+        evt = &e;
+    }
+
+    if (!evt || _tr.getAllThreads()[_syncOf.lookup(evt)].m != Count::One)
+        return std::nullopt;
+
+    auto *cb = llvm::dyn_cast<llvm::CallBase>(_p.getInstructions()[evt->instr]);
+    const std::optional<ArgRef> &v = (*evt->op)[Role::VALUE];
+    if (v && v->constant)
+        return *v->constant;
+
+    if (!v || v->index >= cb->arg_size())
+        return std::nullopt;
+
+    if (auto *c = llvm::dyn_cast<llvm::ConstantInt>(cb->getArgOperand(v->index)))
+        return c->getSExtValue();
     return std::nullopt;
 }

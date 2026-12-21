@@ -23,26 +23,30 @@ enum class Event : uint8_t {
     COND_SIGNAL,
     RWLOCK_RDLOCK,
     RWLOCK_WRLOCK,
+    SEM_INIT,
     SEM_WAIT,
     SEM_POST,
+    BARRIER_INIT,
     BARRIER_WAIT,
     ONCE,
     COUNT,
 };
 
-enum Role : uint8_t {
+enum class Role : uint8_t {
     HANDLE_OUT,
     HANDLE_IN,
     ENTRY,
     DATA,
     OBJECT,
     MUTEX,
+    VALUE,
     COUNT,
 };
 
 struct ArgRef {
     uint8_t index;
     std::optional<uint32_t> deref;
+    std::optional<int64_t> constant;
 };
 
 struct Operation {
@@ -90,6 +94,7 @@ private:
             .Case("data", Role::DATA)
             .Case("object", Role::OBJECT)
             .Case("mutex", Role::MUTEX)
+            .Case("value", Role::VALUE)
             .Default(std::nullopt);
     }
 

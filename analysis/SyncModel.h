@@ -21,8 +21,10 @@ enum class SyncKind {
     RDLOCK,
     COND_WAIT,
     COND_SIGNAL,
+    SEM_INIT,
     SEM_WAIT,
     SEM_POST,
+    BARRIER_INIT,
     BARRIER_WAIT,
     ONCE,
 };
@@ -58,8 +60,10 @@ constexpr auto PrimitiveToSyncKind = []() {
     map[to_idx(Event::RWLOCK_WRLOCK)] = SyncKind::LOCK;
     map[to_idx(Event::COND_WAIT)] = SyncKind::COND_WAIT;
     map[to_idx(Event::COND_SIGNAL)] = SyncKind::COND_SIGNAL;
+    map[to_idx(Event::SEM_INIT)] = SyncKind::SEM_INIT;
     map[to_idx(Event::SEM_WAIT)] = SyncKind::SEM_WAIT;
     map[to_idx(Event::SEM_POST)] = SyncKind::SEM_POST;
+    map[to_idx(Event::BARRIER_INIT)] = SyncKind::BARRIER_INIT;
     map[to_idx(Event::BARRIER_WAIT)] = SyncKind::BARRIER_WAIT;
     map[to_idx(Event::ONCE)] = SyncKind::ONCE;
     return map;

@@ -31,12 +31,20 @@
 - symbol: pthread_rwlock_unlock
   event: 4
   object: 0
-- symbol: sem_wait
+- symbol: sem_init
   event: 10
   object: 0
-- symbol: sem_post
+  value: 2
+- symbol: sem_wait
   event: 11
   object: 0
-- symbol: pthread_barrier_wait
+- symbol: sem_post
   event: 12
+  object: 0
+- symbol: pthread_barrier_init
+  event: 13
+  object: 0
+  value: 2
+- symbol: pthread_barrier_wait
+  event: 14
   object: 0 

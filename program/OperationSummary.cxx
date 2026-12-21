@@ -25,7 +25,12 @@ OperationIndex::OperationIndex(std::string file, const ProgramAnalysis &P) : _p(
             assert(role != std::nullopt);
 
             uint8_t idx = it->second.as<uint8_t>();
-            summary.roles[size_t(*role)] = {ArgRef{idx, std::nullopt}};
+            ArgRef argRef{idx, std::nullopt};
+
+            if (*role == Role::VALUE)
+                argRef.constant = it->second.as<int64_t>();
+
+            summary.roles[size_t(*role)] = argRef;
         }
 
         _operations[summary.symbol] = summary;
