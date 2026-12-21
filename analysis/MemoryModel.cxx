@@ -282,6 +282,52 @@ void MemoryModel::buildSynchronizesWith() {
             }
         }
     }
+
+    buildSemaphoreEdges();
+}
+
+/*
+ * From a semaphore post, identify a wait after that post such that
+ * post->wait for every wait on the semaphore.
+*/
+void MemoryModel::buildSemaphoreEdges() {
+    llvm::SparseBitVector<> semaphores;
+    for (const SyncEvent &e : _syncEvents)
+        if (e.kind == SyncKind::SEM_POST && e.strong)
+            semaphores.set(e.lockLocation);
+
+    for (uint32_t l : semaphores) {
+        // TODO: need to check for sem init's value.
+        const SyncEvent *post = nullptr;
+        bool valid = true;
+
+        for (const SyncEvent &e : _syncEvents) {
+            if ((e.kind != SyncKind::SEM_POST && e.kind != SyncKind::SEM_WAIT) || !e.locations.test(l))
+                continue;
+            if (!e.strong) {
+                valid = false;
+                break;
+            }
+            if (e.kind == SyncKind::SEM_POST) {
+                if (post) {
+                    // I suppose it would be right to check if there are 2 post sites
+                    valid = false;
+                    break;
+                }
+                post = &e;
+            }
+        }
+
+        const MemoryEvent &postE = _events[_syncOf.lookup(post)];
+        if (!valid || !post || (postE.threads.size() != 1))
+            continue;
+
+        for (const SyncEvent &w : _syncEvents) {
+            if (w.kind == SyncKind::SEM_WAIT && w.locations.test(l))
+                for (uint32_t tw : _events[_syncOf.lookup(&w)].threads)
+                    addEdge({_syncOf.lookup(post), _syncOf.lookup(&w)});
+        }
+    }
 }
 
 std::vector<uint32_t> MemoryModel::getAtomicLocations() const {

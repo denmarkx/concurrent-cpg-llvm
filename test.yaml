@@ -31,3 +31,9 @@
 - symbol: pthread_rwlock_unlock
   event: 4
   object: 0
+- symbol: sem_wait
+  event: 10
+  object: 0
+- symbol: sem_post
+  event: 11
+  object: 0 

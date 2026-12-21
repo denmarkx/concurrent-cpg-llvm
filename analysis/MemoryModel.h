@@ -129,6 +129,8 @@ private:
 
     void buildProgramOrder();
     void buildSynchronizesWith();
+    
+    void buildSemaphoreEdges();
 
     llvm::SparseBitVector<> getAccessLocations(const llvm::Value*, llvm::Type*) const;
     llvm::SmallVector<std::pair<uint32_t, bool>, 4> getNextEvents(uint32_t tId, llvm::ArrayRef<uint32_t> starts) const;

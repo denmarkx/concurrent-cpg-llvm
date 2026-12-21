@@ -21,6 +21,8 @@ enum class SyncKind {
     RDLOCK,
     COND_WAIT,
     COND_SIGNAL,
+    SEM_WAIT,
+    SEM_POST,
 };
 
 struct SyncEvent {
@@ -54,6 +56,8 @@ constexpr auto PrimitiveToSyncKind = []() {
     map[to_idx(Event::RWLOCK_WRLOCK)] = SyncKind::LOCK;
     map[to_idx(Event::COND_WAIT)] = SyncKind::COND_WAIT;
     map[to_idx(Event::COND_SIGNAL)] = SyncKind::COND_SIGNAL;
+    map[to_idx(Event::SEM_WAIT)] = SyncKind::SEM_WAIT;
+    map[to_idx(Event::SEM_POST)] = SyncKind::SEM_POST;
     return map;
 }();
 
