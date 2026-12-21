@@ -70,7 +70,7 @@ endforeach()
 add_executable(CProfileTest tests/CProfileTest.cxx)
 target_link_libraries(CProfileTest PRIVATE CCPG_A)
 
-file(GLOB C_FILES tests/c/*.ll)
+file(GLOB C_FILES CONFIGURE_DEPENDS tests/c/*.ll)
 foreach(src ${C_FILES})
     get_filename_component(FILE_NAME ${src} NAME)
     add_test(NAME ${src} COMMAND CProfileTest "${FILE_NAME}")

@@ -64,3 +64,51 @@ recursive_after_join:
 lock_helper:
   races: 0
   atomicity: 0
+atomic_cas:
+  races: 0
+  atomicity: 0
+atomic_load_store:
+  races: 0
+  atomicity: 1
+atomic_fetch_add:
+  races: 0
+  atomicity: 0
+atomic_lost_update:
+  races: 0
+  atomicity: 1
+atomic_cas_load:
+  races: 0
+  atomicity: 1
+atomic_cas_load_g:
+  races: 0
+  atomicity: 0
+atomic_cas_g:
+  races: 0
+  atomicity: 0
+atomic_relaxed_acquire:
+  races: 1
+  atomicity: 0
+atomic_fences:
+  races: 0
+  atomicity: 0
+atomic_release_acquire:
+  races: 0
+  atomicity: 0
+atomic_relaxed:
+  races: 1
+  atomicity: 0
+atomic_signal:
+  races: 1
+  atomicity: 0
+atomic_spin:
+  races: 0
+  atomicity: 0
+atomic_two_writers:
+  races: 2
+  atomicity: 0
+atomic_unguarded:
+  races: 1
+  atomicity: 0
+atomic_before:
+  races: 0
+  atomicity: 0
