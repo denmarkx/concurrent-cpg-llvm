@@ -7,6 +7,8 @@
 #include "llvm/ADT/SmallVector.h"
 #include "llvm/ADT/SparseBitVector.h"
 #include "llvm/IR/InstrTypes.h"
+#include "llvm/IR/Instructions.h"
+#include "llvm/IR/IntrinsicInst.h"
 
 static llvm::SparseBitVector<> resolveArg(const PointsToAnalysis &pta, const llvm::CallBase &cb, ArgRef r) {
     if (r.index >= cb.arg_size())
@@ -25,6 +27,40 @@ static llvm::SparseBitVector<> resolveArg(const PointsToAnalysis &pta, const llv
     return out;
 }
 
+/*
+ * Attempts to identify the stack slots whose only writer is 
+ * a memcpy from 1 loc and is a copy of that location.
+*/
+static llvm::SparseBitVector<> handleRoots(const PointsToAnalysis &pta, llvm::SparseBitVector<> locs) {
+    for (int depth=0; depth < 4 && locs.count() == 1; depth++) {
+        const PtsObj  &o = pta.objs[pta.locs[locs.find_first()].objectId];
+
+        auto *slot = llvm::dyn_cast_or_null<llvm::AllocaInst>(o.site);
+        if (!slot)
+            break;
+
+        const llvm::MemCpyInst *single = nullptr;
+        bool other = false;
+
+        for (const llvm::User *user : slot->users()) {
+            if (auto *mcpy = llvm::dyn_cast<llvm::MemCpyInst>(user); mcpy && mcpy->getRawDest() == slot) {
+                other |= single != nullptr;
+                single = mcpy;
+            } else if (auto *store = llvm::dyn_cast<llvm::StoreInst>(user); store && store->getPointerOperand() == slot)
+                other = true;
+        }
+
+        if (!single || other)
+            break;
+
+        llvm::SparseBitVector<> src = pta.ptsOf(single->getRawSource());
+        if (src.count() != 1)
+            break;
+        locs = src;
+    }
+    return locs;
+}
+
 static llvm::SparseBitVector<> handleLocations(const PointsToAnalysis &pta, const SyncEvent &e, const llvm::CallBase &cb) {
     const Operation &p = *e.op;
     if (e.kind == SyncKind::SPAWN) {
@@ -35,6 +71,11 @@ static llvm::SparseBitVector<> handleLocations(const PointsToAnalysis &pta, cons
     // Everything that follows is technically a join or anything that accepts some handle.
     if (!p[Role::HANDLE_IN] || p[Role::HANDLE_IN]->index >= cb.arg_size())
         return {};
+
+    // the handle itself can be ptr-valued.
+    const llvm::Value *arg = cb.getArgOperand(p[Role::HANDLE_IN]->index)->stripPointerCasts();
+    if (arg->getType()->isPointerTy() && !pta.ptsOf(arg).empty())
+        return handleRoots(pta, pta.ptsOf(arg));
 
     if (auto *load = llvm::dyn_cast<llvm::LoadInst>(
         cb.getArgOperand(p[Role::HANDLE_IN]->index)->stripPointerCasts())) {
@@ -51,12 +92,12 @@ std::vector<SyncEvent> buildSyncEvents(const ProgramAnalysis &p, const PointsToA
         const llvm::CallBase *cb = llvm::dyn_cast<llvm::CallBase>(p.getInstructions()[i]);
         if (!cb) continue;
 
-        const Operation *o = s.lookup(*cb->getFunction());
-        if (o && o->fromWrapper) continue;
+        if (s.lookup(*cb->getFunction()))
+            continue;
 
         llvm::SmallVector<const Operation*, 2> operations;
         for (const llvm::Function *f : pta.callTgts.lookup(i)) {
-            if (const Operation *p = s.lookup(*f)) 
+            if (const Operation *p = s.lookup(*f))
                 operations.push_back(p);
         }
 
