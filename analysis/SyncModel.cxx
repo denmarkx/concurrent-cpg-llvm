@@ -77,10 +77,9 @@ static llvm::SparseBitVector<> handleLocations(const PointsToAnalysis &pta, cons
     if (arg->getType()->isPointerTy() && !pta.ptsOf(arg).empty())
         return handleRoots(pta, pta.ptsOf(arg));
 
-    if (auto *load = llvm::dyn_cast<llvm::LoadInst>(
-        cb.getArgOperand(p[Role::HANDLE_IN]->index)->stripPointerCasts())) {
-        return pta.ptsOf(load->getPointerOperand());
-    }
+    // POSIX-style thread handles
+    if (auto *load = llvm::dyn_cast<llvm::LoadInst>(arg))
+        return handleRoots(pta, pta.ptsOf(load->getPointerOperand()));
 
     return {};
 }
