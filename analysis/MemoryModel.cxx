@@ -8,6 +8,7 @@
 #include "llvm/ADT/SparseBitVector.h"
 #include "llvm/IR/Dominators.h"
 #include "llvm/IR/Instructions.h"
+#include "llvm/IR/LLVMContext.h"
 #include "llvm/Support/AtomicOrdering.h"
 #include <optional>
 #include "analysis/MemoryModelUtil.h"
@@ -88,6 +89,8 @@ void MemoryModel::identifyEvents() {
         }
 
         else if (auto *fence = llvm::dyn_cast<llvm::FenceInst>(instr)) {
+            if (fence->getSyncScopeID() != llvm::SyncScope::System)
+                continue;
             event.kind = EventKind::FENCE;
             event.rMode = fence->getOrdering();
             event.rMustMode = fence->getOrdering();
