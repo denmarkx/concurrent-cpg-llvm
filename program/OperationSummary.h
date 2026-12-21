@@ -25,6 +25,7 @@ enum class Event : uint8_t {
     RWLOCK_WRLOCK,
     SEM_WAIT,
     SEM_POST,
+    BARRIER_WAIT,
     COUNT,
 };
 

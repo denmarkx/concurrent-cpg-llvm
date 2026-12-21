@@ -75,6 +75,9 @@ struct MemoryEdge {
     uint32_t to;
     uint8_t rel;
 
+    uint32_t fromThread = ~0u;
+    uint32_t toThread = ~0u;
+
     friend std::ostream& operator<<(std::ostream &out, const MemoryEdge &e) {
         out << "MemoryEdge([" << (unsigned int)e.rel << "], " << e.from << " -> " << e.to << ")";
         return out;
@@ -129,8 +132,9 @@ private:
 
     void buildProgramOrder();
     void buildSynchronizesWith();
-    
+
     void buildSemaphoreEdges();
+    void buildBarrierEdges();
 
     llvm::SparseBitVector<> getAccessLocations(const llvm::Value*, llvm::Type*) const;
     llvm::SmallVector<std::pair<uint32_t, bool>, 4> getNextEvents(uint32_t tId, llvm::ArrayRef<uint32_t> starts) const;

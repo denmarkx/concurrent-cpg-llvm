@@ -36,4 +36,7 @@
   object: 0
 - symbol: sem_post
   event: 11
+  object: 0
+- symbol: pthread_barrier_wait
+  event: 12
   object: 0 

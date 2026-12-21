@@ -11,6 +11,7 @@
 #include "llvm/IR/LLVMContext.h"
 #include "llvm/Support/AtomicOrdering.h"
 #include <optional>
+#include <utility>
 #include "analysis/MemoryModelUtil.h"
 #include "util/Debug.h"
 
@@ -219,7 +220,8 @@ void MemoryModel::addEdge(MemoryEdge e) {
         _programOrder[e.from].push_back(e.to);
     } else if (e.rel == Relations::SW) {
         for (uint32_t t : _events[e.from].threads)
-            _syncWith[t].push_back(_edges.size());
+            if (e.fromThread == ~0u || e.fromThread == t)
+                _syncWith[t].push_back(_edges.size());
     }
 
     DEBUG("Edge: {}", e.format());
@@ -284,6 +286,7 @@ void MemoryModel::buildSynchronizesWith() {
     }
 
     buildSemaphoreEdges();
+    buildBarrierEdges();
 }
 
 /*
@@ -325,7 +328,52 @@ void MemoryModel::buildSemaphoreEdges() {
         for (const SyncEvent &w : _syncEvents) {
             if (w.kind == SyncKind::SEM_WAIT && w.locations.test(l))
                 for (uint32_t tw : _events[_syncOf.lookup(&w)].threads)
-                    addEdge({_syncOf.lookup(post), _syncOf.lookup(&w)});
+                    addEdge({_syncOf.lookup(post), _syncOf.lookup(&w), Relations::SW, ~0u, tw});
+        }
+    }
+}
+
+/*
+ * Every participant arries before any leaves, this A -> departure in B.
+*/
+void MemoryModel::buildBarrierEdges() {
+    llvm::SparseBitVector<> barriers;
+    for (const SyncEvent &e : _syncEvents)
+        if (e.kind == SyncKind::BARRIER_WAIT && e.strong)
+            barriers.set(e.lockLocation);
+
+    for (uint32_t l : barriers) {
+        // TODO barrier init is loc.
+
+        llvm::SmallVector<std::pair<uint32_t, uint32_t>, 8> arrivals;
+        bool valid = true;
+
+        for (const SyncEvent &e : _syncEvents) {
+            if (e.kind != SyncKind::BARRIER_WAIT || !e.locations.test(l))
+                continue;
+            if (!e.strong) {
+                valid = false;
+                break;
+            }
+
+            uint32_t evt = _syncOf.lookup(&e);
+            for (uint32_t t : _events[evt].threads) {
+                const Thread &thread = _tr.getAllThreads()[t];
+                if (thread.m != Count::One || _tr.getCountInThread(e.instr, thread) != Count::One) {
+                    valid = false;
+                    break;
+                }
+                arrivals.push_back({evt, t});
+            }
+        }
+
+        // TODO: need to check again that arrivals matches the last arg of barrier init.
+
+        for (auto [ea, ta] : arrivals) {
+            for (auto [eb, tb] : arrivals) {
+                if (ta != tb)
+                    addEdge({ea, eb, Relations::SW, ta, tb});
+            }
         }
     }
 }
@@ -603,8 +651,9 @@ std::optional<HBState> MemoryModel::searchHB(uint32_t threadA, uint32_t eventA, 
         for (uint32_t k : _syncWith[t]) {
             const MemoryEdge &e = _edges[k];
 
-            // the arbitrary count is for later..
-            uint32_t single = _events[e.to].threads.size() == 1 ? _events[e.to].threads[0] : ~0u;
+            uint32_t single = e.toThread != ~0u ?
+                e.toThread :
+                _events[e.to].threads.size() == 1 ? _events[e.to].threads[0] : ~0u;
 
             // c. check if the event that we entered the current thread happens before the source
             if (single == ~0u || !happensBefore(entered, e.from, t))
