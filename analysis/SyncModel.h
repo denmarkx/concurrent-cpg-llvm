@@ -17,6 +17,10 @@ enum class SyncKind {
     JOIN,
     LOCK,
     UNLOCK,
+    TRYLOCK,
+    RDLOCK,
+    COND_WAIT,
+    COND_SIGNAL,
 };
 
 struct SyncEvent {
@@ -27,6 +31,7 @@ struct SyncEvent {
     uint32_t lockLocation = ~0u;
     bool strong = false;
     bool hasSingleCallee = false;
+    uint8_t step = 0;
 };
 
 std::vector<SyncEvent> buildSyncEvents(const ProgramAnalysis &p, const PointsToAnalysis &pta, const OperationIndex &s);
@@ -44,6 +49,11 @@ constexpr auto PrimitiveToSyncKind = []() {
     map[to_idx(Event::THREAD_JOIN)] = SyncKind::JOIN;
     map[to_idx(Event::MUTEX_LOCK)] = SyncKind::LOCK;
     map[to_idx(Event::MUTEX_UNLOCK)] = SyncKind::UNLOCK;
+    map[to_idx(Event::MUTEX_TRY_LOCK)] = SyncKind::TRYLOCK;
+    map[to_idx(Event::RWLOCK_RDLOCK)] = SyncKind::RDLOCK;
+    map[to_idx(Event::RWLOCK_WRLOCK)] = SyncKind::LOCK;
+    map[to_idx(Event::COND_WAIT)] = SyncKind::COND_WAIT;
+    map[to_idx(Event::COND_SIGNAL)] = SyncKind::COND_SIGNAL;
     return map;
 }();
 

@@ -12,3 +12,22 @@
 - symbol: pthread_mutex_unlock
   event: 4
   object: 0
+- symbol: pthread_mutex_trylock
+  event: 5
+  object: 0
+- symbol: pthread_cond_wait
+  event: 6
+  object: 0
+  mutex: 1
+- symbol: pthread_cond_signal
+  event: 7
+  object: 0
+- symbol: pthread_rwlock_rdlock
+  event: 8
+  object: 0
+- symbol: pthread_rwlock_wrlock
+  event: 9
+  object: 0
+- symbol: pthread_rwlock_unlock
+  event: 4
+  object: 0

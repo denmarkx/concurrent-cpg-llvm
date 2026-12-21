@@ -5,6 +5,7 @@
 #include "analysis/MHParallel.h"
 #include "andersen/PointsToAnalysis.h"
 #include "program/ProgramAnalysis.h"
+#include "util/Debug.h"
 #include <algorithm>
 #include <cstdint>
 #include <utility>
@@ -49,13 +50,17 @@ inline std::vector<RaceCandidate> findRaces(const ProgramAnalysis &p, const Poin
             for (size_t j=i; j < idx.size(); j++) {
                 const Access &a = acc[idx[i]];
                 const Access &b = acc[idx[j]];
+                DEBUG("a = {}", *p.getInstructions()[a.instr]);
+                DEBUG("b = {}", *p.getInstructions()[b.instr]);
 
                 // Per C11/RC11, two atomics cannot be in a data race.
                 if (a.atomic && b.atomic)
                     continue;
 
-                if (!a.isWrite && !b.isWrite)
+                if (!a.isWrite && !b.isWrite) {
+                    DEBUG("!a is write and !b is write\n");
                     continue;
+                }
 
                 if (!overlaps(pta, a, b, obj))
                     continue;
@@ -67,11 +72,15 @@ inline std::vector<RaceCandidate> findRaces(const ProgramAnalysis &p, const Poin
                     continue;
 
                 if (!mhp.mhp(a.instr, b.instr)) {
+                    DEBUG("not mhp\n");
                     continue;
                 }
 
-                if (a.heldBefore.intersects(b.heldBefore)) {
+                // check if two lock sets exclude each other when some lock is held by both
+                // AND at least one lock holds it exclusively.
+                if (excludes(a.heldBefore, b.heldBefore)) {
                     seen.insert({x, y});
+                    WARN("COMMON LOCK\n");
                     continue;
                 }
 

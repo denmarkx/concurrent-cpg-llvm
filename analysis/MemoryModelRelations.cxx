@@ -57,7 +57,8 @@ void MayRelations::buildSW() {
         }
     };
 
-    pairs(SyncKind::UNLOCK, {SyncKind::LOCK});
+    pairs(SyncKind::UNLOCK, {SyncKind::LOCK, SyncKind::RDLOCK, SyncKind::TRYLOCK});
+    pairs(SyncKind::COND_SIGNAL, {SyncKind::COND_WAIT});
 
     // Second, actual atomics.
     for (const Access &w : _accesses.all()) {

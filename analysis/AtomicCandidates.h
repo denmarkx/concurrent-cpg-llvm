@@ -168,12 +168,10 @@ inline std::vector<AtomicCandidate> findViolations(const ProgramAnalysis &p, con
 
             if (isOrdered(mm, x.instr, r.first) || isOrdered(mm, x.instr, r.second))
                 continue;
-
-            llvm::SparseBitVector<> common = x.heldBefore;
-            common &= first->heldBefore;
-            common &= second->heldBefore;
-
-            if (!common.empty())
+            
+            llvm::SparseBitVector<> region = first->heldBefore;
+            region &= second->heldBefore;
+            if (excludes(region, x.heldBefore))
                 continue;
 
             if (valid(r.firstIsWrite, x.isWrite, r.secondIsWrite)) {

@@ -118,9 +118,16 @@ void Lockset::stateTransfer(uint32_t instrId, LockState& must, LockState &may) c
                 must.s.set(e.lockLocation);
             may.s |= e.locations;
         } else if (e.kind == SyncKind::UNLOCK) {
-            must.s.intersectWithComplement(e.locations);
+            llvm::SparseBitVector<> withShared = e.locations;
+            for (uint32_t l : e.locations)
+                withShared.set(l | 1u << 31);
+            must.s.intersectWithComplement(withShared);
             if (e.strong)
                 may.s.reset(e.lockLocation);
+        } else if (e.kind == SyncKind::RDLOCK) {
+            if (e.strong)
+                must.s.set(e.lockLocation | 1u << 31);
+            may.s |= e.locations;
         }
     }
 
@@ -161,10 +168,13 @@ void Lockset::stateTransfer(uint32_t instrId, LockState& must, LockState &may) c
 void Lockset::collect(uint32_t funcId, LockSummary &s, llvm::SparseBitVector<> &strongUnlocks) const {
     for (uint32_t i = _p.getFunctions()[funcId].startInstr; i < _p.getFunctions()[funcId].endInstr; i++) {
         for (const SyncEvent &e : getEventsAt(_events, i)) {
-            if (e.kind == SyncKind::LOCK)
+            if (e.kind == SyncKind::LOCK || e.kind == SyncKind::TRYLOCK || e.kind == SyncKind::RDLOCK)
                 s.mayAcquire |= e.locations;
             if (e.kind == SyncKind::UNLOCK) {
-                s.mayRelease |= e.locations;
+                llvm::SparseBitVector<> withSharedLocs = e.locations;
+                for (uint32_t l : e.locations)
+                    withSharedLocs.set(l | 1u << 31);
+                s.mayRelease |= withSharedLocs;
 
                 if (e.strong)
                     strongUnlocks.set(e.lockLocation);

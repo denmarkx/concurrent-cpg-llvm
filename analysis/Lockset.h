@@ -85,3 +85,13 @@ private:
     llvm::DenseMap<uint32_t, TwoState> _stateBeforeInstr;
 };
 
+constexpr uint32_t sharedBit = 1u << 31;
+
+inline bool excludes(const llvm::SparseBitVector<> &a, const llvm::SparseBitVector<> &b) {
+    for (uint32_t l : a) {
+        uint32_t base = l & ~sharedBit;
+        if (b.test(base) || (!(l & sharedBit) && b.test(base | sharedBit)))
+            return true;
+    }
+    return false;
+}

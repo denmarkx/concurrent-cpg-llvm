@@ -6,6 +6,7 @@
 #include "llvm/ADT/StringSwitch.h"
 #include "llvm/IR/InstrTypes.h"
 #include <array>
+#include <bitset>
 #include <optional>
 #include <string>
 
@@ -17,6 +18,11 @@ enum class Event : uint8_t {
     THREAD_JOIN,
     MUTEX_LOCK,
     MUTEX_UNLOCK,
+    MUTEX_TRY_LOCK,
+    COND_WAIT,
+    COND_SIGNAL,
+    RWLOCK_RDLOCK,
+    RWLOCK_WRLOCK,
     COUNT,
 };
 
@@ -26,6 +32,7 @@ enum Role : uint8_t {
     ENTRY,
     DATA,
     OBJECT,
+    MUTEX,
     COUNT,
 };
 
@@ -51,6 +58,14 @@ struct Step {
     Role on;
 };
 
+typedef std::bitset<size_t(Role::COUNT)> RoleSet;
+
+struct EventInfo {
+    const char *name;
+    RoleSet required;
+    RoleSet optional;
+};
+
 class OperationIndex {
 public:
     OperationIndex(std::string, const ProgramAnalysis &P);
@@ -70,6 +85,7 @@ private:
             .Case("entry", Role::ENTRY)
             .Case("data", Role::DATA)
             .Case("object", Role::OBJECT)
+            .Case("mutex", Role::MUTEX)
             .Default(std::nullopt);
     }
 
