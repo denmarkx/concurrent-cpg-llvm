@@ -243,7 +243,8 @@ bool Andersen::addConstraintForPrimitive(const CallBase *cs, const Function *f) 
   if (v && v->fromWrapper) return true;
 
   switch(p->event) {
-    case Event::THREAD_SPAWN: {
+    case Event::THREAD_SPAWN:
+    case Event::ONCE: {
       llvm::errs() << "ts\n";
       unsigned int idx = spawnSites.size();
       NodeIndex data = (*p)[Role::DATA] ? argumentNode(cs, *(*p)[Role::DATA]) : AndersNodeFactory::InvalidIndex;
@@ -273,8 +274,6 @@ void Andersen::bindSpawnRoutine(unsigned idx, const Function *routine) {
   llvm::errs() << "bindSpawnRoutine\n";
   if (llvm::is_contained(spawnSites[idx].routines, routine))
     return;
-
-  llvm::errs() << "aft is cont\n";
 
   spawnSites[idx].routines.push_back(routine);
   NodeIndex data = spawnSites[idx].data;

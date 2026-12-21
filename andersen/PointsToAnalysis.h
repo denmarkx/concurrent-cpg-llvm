@@ -58,6 +58,7 @@ public:
     std::vector<PtsLoc> locs;
     llvm::DenseMap<uint32_t, llvm::SmallVector<const llvm::Function*, 2>> callTgts;
     std::vector<SpawnInfo> spawns;
+    std::vector<SpawnInfo> onceCalls;
     llvm::SmallSetVector<const llvm::Function*, 8> escaped;
 
 private:

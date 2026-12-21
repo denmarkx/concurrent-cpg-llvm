@@ -17,33 +17,24 @@ define void @init() #0 {
 ; Function Attrs: noinline nounwind ssp uwtable(sync)
 define ptr @worker(ptr noundef %0) #0 {
   %2 = call i32 @pthread_once(ptr noundef @once, ptr noundef @init)
-  ret ptr null
+  %3 = load i32, ptr @x, align 4
+  %4 = sext i32 %3 to i64
+  %5 = inttoptr i64 %4 to ptr
+  ret ptr %5
 }
 
 declare i32 @pthread_once(ptr noundef, ptr noundef) #1
 
 ; Function Attrs: noinline nounwind ssp uwtable(sync)
-define ptr @viewer(ptr noundef %0) #0 {
-  %2 = load i32, ptr @x, align 4
-  %3 = sext i32 %2 to i64
-  %4 = inttoptr i64 %3 to ptr
-  ret ptr %4
-}
-
-; Function Attrs: noinline nounwind ssp uwtable(sync)
 define i32 @main() #0 {
   %1 = alloca ptr, align 8
   %2 = alloca ptr, align 8
-  %3 = alloca ptr, align 8
-  %4 = call i32 @pthread_create(ptr noundef %1, ptr noundef null, ptr noundef @worker, ptr noundef null)
-  %5 = call i32 @pthread_create(ptr noundef %2, ptr noundef null, ptr noundef @worker, ptr noundef null)
-  %6 = call i32 @pthread_create(ptr noundef %3, ptr noundef null, ptr noundef @viewer, ptr noundef null)
-  %7 = load ptr, ptr %1, align 8
+  %3 = call i32 @pthread_create(ptr noundef %1, ptr noundef null, ptr noundef @worker, ptr noundef null)
+  %4 = call i32 @pthread_create(ptr noundef %2, ptr noundef null, ptr noundef @worker, ptr noundef null)
+  %5 = load ptr, ptr %1, align 8
+  %6 = call i32 @"\01_pthread_join"(ptr noundef %5, ptr noundef null)
+  %7 = load ptr, ptr %2, align 8
   %8 = call i32 @"\01_pthread_join"(ptr noundef %7, ptr noundef null)
-  %9 = load ptr, ptr %2, align 8
-  %10 = call i32 @"\01_pthread_join"(ptr noundef %9, ptr noundef null)
-  %11 = load ptr, ptr %3, align 8
-  %12 = call i32 @"\01_pthread_join"(ptr noundef %11, ptr noundef null)
   ret i32 0
 }
 

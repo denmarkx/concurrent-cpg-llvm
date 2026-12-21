@@ -72,6 +72,11 @@ struct Thread {
     llvm::SparseBitVector<> handleLocs;
 };
 
+struct OnceCall {
+    uint32_t site;
+    uint32_t routine;
+};
+
 class ThreadResolver {
 public:
     ThreadResolver(
@@ -94,6 +99,8 @@ public:
     llvm::ArrayRef<Thread> getAllThreads() const;
     llvm::ArrayRef<uint32_t> getSpawnedAt(uint32_t site) const;
     llvm::SmallVector<uint32_t, 2> getJoinedAt(uint32_t join) const;
+
+    uint32_t getOnceFlag(uint32_t instr, llvm::ArrayRef<SyncEvent> events) const;
 
 private:
     void discoverMainThread();
@@ -124,4 +131,5 @@ private:
     llvm::DenseMap<uint32_t, llvm::SmallVector<uint32_t, 2>> _childrenAt;
     llvm::DenseMap<ThreadKey, uint32_t> _byKey;
     std::vector<Thread> _threads;
+    std::vector<OnceCall> _onceCalls;
 };

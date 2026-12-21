@@ -2,6 +2,7 @@
 #include "analysis/SyncModel.h"
 #include "andersen/PointsToAnalysis.h"
 #include "llvm/ADT/BitVector.h"
+#include "llvm/ADT/STLExtras.h"
 #include "llvm/ADT/SmallVector.h"
 #include "util/Debug.h"
 #include <deque>
@@ -28,6 +29,15 @@ void ThreadResolver::buildCallGraph() {
             if (f->isDeclaration()) 
                 continue;
             _callGraph.addEdge(_p.getFunctionByInstrId(site), _p.getFuncId(f), site, _s.lookup(*f) != nullptr);
+        }
+    }
+
+    for (const SpawnInfo &o : _pta.onceCalls) {
+        for (const llvm::Function *f : o.routines) {
+            if (!f->isDeclaration()) {
+                _callGraph.addEdge(_p.getFunctionByInstrId(o.site), _p.getFuncId(f), o.site, false);
+                _onceCalls.push_back({o.site, _p.getFuncId(f)});
+            }
         }
     }
 
@@ -175,7 +185,7 @@ void ThreadResolver::makeSingleton() {
 
 llvm::SmallVector<uint32_t, 2> ThreadResolver::routines(const SpawnInfo &sp) {
     llvm::SmallVector<uint32_t, 2> out;
-    for (const llvm::Function *f : sp.routines)
+    for (const llvm::Function *f : sp.routines) {
         if (!f->isDeclaration())
             out.push_back(_p.getFuncId(f));
 
@@ -185,6 +195,7 @@ llvm::SmallVector<uint32_t, 2> ThreadResolver::routines(const SpawnInfo &sp) {
         for (const llvm::Function *f : _pta.escaped)
             if (!f->isDeclaration() && f->arg_size() <= 1)
                 out.push_back(_p.getFuncId(f));
+    }
       return out;
 }
 
@@ -353,4 +364,45 @@ bool ThreadResolver::isFullJoin(const Thread &t, uint32_t join) const {
     if (joinInstr->getParent() == siteInstr->getParent())
         return join > t.site;
     return _p.getPostDomTree(f).dominates(joinInstr->getParent(), siteInstr->getParent());
+}
+
+uint32_t ThreadResolver::getOnceFlag(uint32_t instr, llvm::ArrayRef<SyncEvent> events) const {
+    uint32_t f = _p.getFunctionByInstrId(instr);
+    uint32_t flag = ~0u;
+
+    for (const OnceCall &o : _onceCalls) {
+        if (o.routine != f)
+            continue;
+
+        for (const SyncEvent &e : getEventsAt(events, o.site)) {
+            if (e.kind != SyncKind::ONCE || !e.strong) {
+                return ~0u;
+            }
+            if (flag != ~0u && flag != e.lockLocation) {
+                return ~0u;
+            }
+            flag = e.lockLocation;
+        }
+    }
+
+    // Routine must not be reachable any other way..
+    for (const CallEdge &e : _callGraph.edgesInto(f)) {
+        if (llvm::any_of(_onceCalls, [&](const OnceCall &o) {
+            return o.site == e.site;
+        }))
+            continue;
+
+        if (llvm::any_of(_threads, [&](const Thread &t) {
+            return t.exec[e.caller] != Count::Zero;
+        }))
+            return ~0u;
+    }
+
+    for (const Thread &t : _threads) {
+        if (llvm::is_contained(t.entries, f)) {
+            return ~0u;
+        }
+    }
+
+    return flag;
 }

@@ -166,7 +166,7 @@ private:
     std::vector<uint32_t> _exitEvents;
     std::vector<uint32_t> _firstInstrAt;
 
-    llvm::DenseSet<std::tuple<uint32_t, uint32_t, uint8_t>> _seenEdges;
+    llvm::DenseSet<std::tuple<uint32_t, uint32_t, uint8_t, uint32_t, uint32_t>> _seenEdges;
     std::vector<MemoryEdge> _edges;
 
     mutable llvm::DenseMap<std::pair<uint32_t, uint32_t>, llvm::SparseBitVector<>> _reachCache;

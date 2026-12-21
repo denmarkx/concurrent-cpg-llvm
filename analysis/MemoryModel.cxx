@@ -213,7 +213,7 @@ llvm::SmallVector<std::pair<uint32_t, bool>, 4> MemoryModel::getNextEvents(uint3
 }
 
 void MemoryModel::addEdge(MemoryEdge e) {
-    if (!_seenEdges.insert({e.from, e.to, e.rel}).second)
+    if (!_seenEdges.insert({e.from, e.to, e.rel, e.fromThread, e.toThread}).second)
         return;
 
     if (e.rel == Relations::PO) {
@@ -392,13 +392,18 @@ void MemoryModel::buildOnceEdges() {
     for (const MemoryEvent &a : _events) {
         if (a.instr == ~0u || a.threads.empty())
             continue;
-        // TODO: need to get the once flag..but perhaps we can encode that in the thread resolver?
+
+        uint32_t flag = _tr.getOnceFlag(a.instr, _syncEvents);
+        if (flag == ~0u)
+            continue;
+
         for (const SyncEvent &o : _syncEvents) {
-            if (o.kind == SyncKind::ONCE && o.strong) { // TODO: need to check the flag against lock location
-                // for (uint32_t ta : a.threads) {
-                    // for (uint32_t to : _events[_syncOf.lookup(&o)].threads)
-                        // addEdge({a.id, _syncOf.lookup(&o), Relations::SW, ta, to});
-                // }
+            if (o.kind == SyncKind::ONCE && o.strong && o.lockLocation == flag) {
+                for (uint32_t ta : a.threads) {
+                    for (uint32_t to : _events[_syncOf.lookup(&o)].threads) {
+                        addEdge({a.id, _syncOf.lookup(&o), Relations::SW, ta, to});
+                    }
+                }
             }
         }
     }

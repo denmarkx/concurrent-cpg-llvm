@@ -37,10 +37,17 @@ void PointsToAnalysis::run() {
     }
 
     for (auto &[cs, tgts] : _andersen->callTargets)
-        callTgts[_program.getInstrId(cs)] = tgts;
+        if (uint32_t id = _program.getInstrId(cs); id != ~0u)
+            callTgts[_program.getInstrId(cs)] = tgts;
 
     for (const Andersen::SpawnSite &s : _andersen->spawnSites) {
-        spawns.push_back({_program.getInstrId(s.cs), s.prim, s.data, s.routines});
+        SpawnInfo info{_program.getInstrId(s.cs), s.prim, s.data, s.routines};
+
+        if (s.prim->event == Event::ONCE) {
+            onceCalls.push_back(info);
+        }
+        else
+            spawns.push_back(info);
     }
 
     escaped = _andersen->escapedFuncs;

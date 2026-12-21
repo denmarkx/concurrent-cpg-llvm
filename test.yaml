@@ -48,3 +48,7 @@
 - symbol: pthread_barrier_wait
   event: 14
   object: 0 
+- symbol: pthread_once
+  event: 15
+  object: 0
+  entry: 1

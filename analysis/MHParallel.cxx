@@ -65,6 +65,10 @@ bool MHParallel::mhpThreads(uint32_t ta, uint32_t a, uint32_t tb, uint32_t b) co
 }
 
 bool MHParallel::mhp(uint32_t a, uint32_t b) const {
+    uint32_t flag = _tr.getOnceFlag(a, _events);
+    if (flag != ~0u && flag == _tr.getOnceFlag(b, _events))
+        return false;
+
     for (uint32_t ta : _tr.getThreadsExecuting(a)) {
         for (uint32_t tb : _tr.getThreadsExecuting(b)) {
             if (mhpThreads(ta, a, tb, b)) {
