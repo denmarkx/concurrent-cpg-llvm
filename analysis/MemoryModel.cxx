@@ -324,8 +324,11 @@ void MemoryModel::buildSemaphoreEdges() {
             }
         }
 
+        if (!valid || !post)
+            continue;
+
         const MemoryEvent &postE = _events[_syncOf.lookup(post)];
-        if (!valid || !post || (postE.threads.size() != 1))
+        if (postE.threads.size() != 1)
             continue;
 
         for (const SyncEvent &w : _syncEvents) {
@@ -775,7 +778,15 @@ std::optional<int64_t> MemoryModel::getInitValue(SyncKind kind, uint32_t loc) co
         evt = &e;
     }
 
-    if (!evt || _tr.getAllThreads()[_syncOf.lookup(evt)].m != Count::One)
+    if (!evt)
+        return std::nullopt;
+
+    const MemoryEvent &ie = _events[_syncOf.lookup(evt)];
+    if (ie.threads.size() != 1)
+        return std::nullopt;
+
+    const Thread &t = _tr.getAllThreads()[ie.threads[0]];
+    if (t.m != Count::One || _tr.getCountInThread(evt->instr, t) != Count::One)
         return std::nullopt;
 
     auto *cb = llvm::dyn_cast<llvm::CallBase>(_p.getInstructions()[evt->instr]);

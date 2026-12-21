@@ -196,7 +196,7 @@ llvm::SmallVector<uint32_t, 2> ThreadResolver::routines(const SpawnInfo &sp) {
             if (!f->isDeclaration() && f->arg_size() <= 1)
                 out.push_back(_p.getFuncId(f));
     }
-      return out;
+    return out;
 }
 
 void ThreadResolver::resolveStrong() {
