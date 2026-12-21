@@ -5,6 +5,7 @@
 #include "util/Debug.h"
 #include "llvm/ADT/STLExtras.h"
 #include "llvm/ADT/SmallVector.h"
+#include "llvm/ADT/SparseBitVector.h"
 #include "llvm/IR/InstrTypes.h"
 
 static llvm::SparseBitVector<> resolveArg(const PointsToAnalysis &pta, const llvm::CallBase &cb, ArgRef r) {
@@ -60,6 +61,27 @@ std::vector<SyncEvent> buildSyncEvents(const ProgramAnalysis &p, const PointsToA
         }
 
         for (const Operation* p : operations) {
+            // cond wait is 3 events: release, wait, reacquire
+            if (p->event == Event::COND_WAIT) {
+                llvm::SparseBitVector<> mutex = resolveArg(pta, *cb, *(*p)[Role::MUTEX]);
+                llvm::SparseBitVector<> cond = resolveArg(pta, *cb, *(*p)[Role::OBJECT]);
+
+                SyncEvent e1{i, SyncKind::UNLOCK, p, mutex};
+                e1.step = 0;
+
+                SyncEvent e2{i, SyncKind::COND_WAIT, p, mutex};
+                e2.step = 1;
+
+                SyncEvent e3{i, SyncKind::LOCK, p, mutex};
+                e3.step = 2;
+
+                for (SyncEvent *e : {&e1, &e2, &e3}) {
+                    e->hasSingleCallee = operations.size() == 1;
+                    out.push_back(std::move(*e));
+                }
+                continue;
+            }
+
             SyncEvent e{i, getSyncKind(p->event), p};
             e.hasSingleCallee = operations.size() == 1;
 

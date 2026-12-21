@@ -10,6 +10,7 @@
 #include "llvm/IR/InstrTypes.h"
 #include "llvm/IR/Instruction.h"
 #include "llvm/IR/Instructions.h"
+#include "llvm/IR/PatternMatch.h"
 #include <deque>
 
 void Accesses::add(Access access, const PointsToAnalysis &pta) {
@@ -218,6 +219,7 @@ void Lockset::analyze(uint32_t funcId, const LockState &must, const LockState &m
         for (const llvm::BasicBlock *bb : llvm::successors(_p.getBlock(b).bb)) {
             LockState em = m;
             LockState ey = y;
+            edgeTransfer(_p.getBlock(b).endInstr, k++, em, ey);
 
             uint32_t blockId = _p.getBlock(bb);
             if (converge(_blockIn[blockId], em, ey))
@@ -270,8 +272,58 @@ LockSummary Lockset::summarize(uint32_t funcId) {
 }
 
 void Lockset::edgeTransfer(uint32_t instrId, unsigned int succIdx, LockState &must, LockState &may) {
-    // TODO..need to research what posix trylock looks like
-    // and std rust's
+    // A trylock acquires only on the edge wheres its result is success.
+    // so this is brought by the flow of br, icmp eq or ne on that trylock, 0.
+    auto *br = llvm::dyn_cast<llvm::BranchInst>(_p.getInstructions()[instrId]);
+    if (!br || !br->isConditional())
+        return;
+
+    // Since we run mem2reg..the condition should still be an i1.
+    const llvm::Value *c = br->getCondition();
+    const llvm::CallBase *call = nullptr;
+    bool callNZ  = false;
+
+    if ((call = llvm::dyn_cast<llvm::CallBase>(c))) {
+        callNZ = succIdx == 0;
+    } else {
+        // Since we aren't directly in a call, we can assume that we're in an icmp instruction..
+        auto *cmp = llvm::dyn_cast<llvm::ICmpInst>(c);
+        if (!cmp || !llvm::PatternMatch::match(cmp->getOperand(1), llvm::PatternMatch::m_Zero()))
+            return;
+
+        // From there, it's plausible to assume we can get the call.
+        call = llvm::dyn_cast<llvm::CallBase>(cmp->getOperand(0)->stripPointerCasts());
+        if (auto *z = llvm::dyn_cast<llvm::ZExtInst>(cmp->getOperand(0)))
+            // ..perhaps it got widened?
+            call = llvm::dyn_cast<llvm::CallBase>(z->getOperand(0));
+
+        bool eq = cmp->getPredicate() == llvm::ICmpInst::ICMP_EQ;
+        if (!eq && cmp->getPredicate() != llvm::ICmpInst::ICMP_NE)
+            return;
+        callNZ = (succIdx == 0) == eq;
+    }
+
+    uint32_t callId = call ? _p.getInstrId(call) : ~0u;
+    if (callId == ~0u)
+        return;
+
+    const SyncEvent *e = nullptr;
+    for (const SyncEvent &x : getEventsAt(_events, callId)) {
+        if (x.kind == SyncKind::TRYLOCK)
+            e = &x;
+    }
+
+    if (!e)
+        return;
+
+    // TODO: assumes success is 0.
+    // ..but that is NOT the case on win32 as tryentercriticalsection is nonzero for success.
+
+    // TODO: Rust returns a Result<>
+
+    if (e->strong)
+        must.s.set(e->lockLocation);
+    may.s |= e->locations;
 }
 
 bool Lockset::converge(TwoState &states, const LockState &must, const LockState &may) {
