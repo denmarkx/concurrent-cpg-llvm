@@ -1,5 +1,4 @@
 #include "OperationSummary.h"
-#include "program/LanguageUtils.h"
 #include "program/OperationKey.h"
 #include "llvm/ADT/StringRef.h"
 #include "llvm/IR/Argument.h"
@@ -23,13 +22,22 @@ void OperationIndex::loadProfile(std::filesystem::path path) {
     std::string closure = "";
     if (data["closure"].IsDefined())
         closure = data["closure"].as<std::string>();
-    Profile p{language, closure, data["rewrites"]};
+
+    Profile p;
+    p.lang = getLanguageFromStr(language);
+    p.closure = getClosureFromStr(closure);
 
     for (const YAML::Node &node : data["inlines"])
         p.inlines.push_back(node.as<std::string>());
 
     for (const YAML::Node &node : data["allocators"])
         p.allocators.push_back(node.as<std::string>());
+
+    for (const YAML::Node &n : data["rewrites"]) {
+        std::string from = n["from"].as<std::string>();
+        std::string to = n["to"].as<std::string>();
+        p.rewrites.push_back({from, to});
+    }
 
     _profile = p;
 }
@@ -49,7 +57,6 @@ void OperationIndex::loadOperations(std::filesystem::path path) {
             std::string key = it->first.as<std::string>();
 
             // ..it's possible that the key here is success:
-            llvm::errs() << key << "\n";
             if (key == "success") {
                 std::string v = it->second.as<std::string>();
                 summary.nonZeroSuccess = (v == "nonzero");
@@ -91,8 +98,7 @@ const Operation* OperationIndex::lookup(const llvm::Function &f) const {
         return &it->second;
 
     // b. language-specific demangle (TODO: only supports itanium rn)
-    DemangledKey k = OperationKey::computeKey(*_profile, symbol);
-    if (auto it = _operations.find(k.key); it != _operations.end()) {
+    if (auto it = _operations.find(getSymbolKey(symbol)); it != _operations.end()) {
         return &it->second;
     }
 
@@ -139,7 +145,7 @@ bool OperationIndex::isInlineHelper(const llvm::Function &f) const {
     if (_profile->inlines.empty())
         return false;
 
-    DemangledKey k = OperationKey::computeKey(*_profile, f.getName());
+    DemangledKey k = getSymbolKey(f);
     return llvm::any_of(_profile->inlines, [&](const std::string &s) {
         return k.key.starts_with(s);
     });
@@ -150,7 +156,7 @@ void OperationIndex::addOperation(std::string symbol, Operation op) {
 }
 
 Language OperationIndex::getLanguageOfSymbol(const llvm::Function &f) const {
-    std::string symbol = OperationKey::computeKey(*_profile, f.getName()).key;
+    std::string symbol = getSymbolKey(f).key;
     if (symbol.starts_with("_R"))
         return Language::RUST;
     if (symbol.starts_with("_Z"))
@@ -158,15 +164,23 @@ Language OperationIndex::getLanguageOfSymbol(const llvm::Function &f) const {
     return Language::C;
 }
 
-DemangledKey OperationIndex::getKey(const llvm::Function &f) const {
-    return OperationKey::computeKey(*_profile, f.getName());
+DemangledKey OperationIndex::getSymbolKey(const llvm::Function &f) const {
+    DemangledKey key = OperationKey::computeKey(f.getName());
+    OperationKey::rewrite(_profile->rewrites, key.key);
+    return key;
+}
+
+std::string OperationIndex::getSymbolKey(llvm::StringRef symbol) const {
+    DemangledKey key = OperationKey::computeKey(symbol);
+    OperationKey::rewrite(_profile->rewrites, key.key);
+    return key.key;
 }
 
 bool OperationIndex::isAllocator(const llvm::Function &f) const {
     if (_profile->allocators.empty())
         return false;
 
-    DemangledKey k = OperationKey::computeKey(*_profile, f.getName());
+    DemangledKey k = getSymbolKey(f);
     return llvm::any_of(_profile->allocators, [&](const std::string &s) {
         return k.key == s;
     });

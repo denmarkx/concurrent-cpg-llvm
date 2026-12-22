@@ -291,13 +291,13 @@ bool Andersen::addConstraintForPrimitive(const CallBase *cs, const Function *f) 
           addDeferredCall(entry, {DeferredCall::Spawn, cs, idx});
 
         // prelimary work for rust closures
-        DemangledKey k = _primitives->getKey(*f);
+        DemangledKey k = _primitives->getSymbolKey(*f);
         if (e->closure && !k.generic.empty()) {
           ClosureRule rule = _primitives->getClosureRule(_primitives->getLanguageOfSymbol(*f));
           if (rule != ClosureRule::NONE) {
             std::string want = rule == ClosureRule::EXACT ? k.generic : k.generic + "::operator()";
             for (const Function &g : *f->getParent()) {
-              if (!g.isDeclaration() && _primitives->getKey(g).key == want)
+              if (!g.isDeclaration() && _primitives->getSymbolKey(g).key == want)
                 bindSpawnRoutine(idx, &g);
             }
           }

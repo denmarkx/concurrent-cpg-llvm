@@ -1,8 +1,6 @@
 #pragma once
 
-#include "program/LanguageUtils.h"
 #include "program/OperationKey.h"
-#include "program/Profile.h"
 #include "program/ProgramAnalysis.h"
 #include "llvm/ADT/StringMap.h"
 #include "llvm/IR/Function.h"
@@ -48,6 +46,19 @@ enum class Role : uint8_t {
     COUNT,
 };
 
+enum ClosureRule : uint8_t {
+    NONE,
+    EXACT,
+    CALL_OPERATOR
+};
+
+enum class Language : uint8_t {
+    UNKNOWN,
+    C,
+    CXX,
+    RUST,
+};
+
 struct ArgRef {
     uint8_t index;
     std::optional<uint32_t> deref;
@@ -83,6 +94,14 @@ struct EventInfo {
     RoleSet optional;
 };
 
+struct Profile {
+    Language lang;
+    ClosureRule closure = ClosureRule::NONE;
+    std::vector<std::pair<std::string, std::string>> rewrites;
+    std::vector<std::string> inlines;
+    std::vector<std::string> allocators;
+};
+
 class OperationIndex {
 public:
     OperationIndex(const std::string&);
@@ -99,7 +118,8 @@ public:
     const bool remapParameters(const llvm::CallBase &inner, ArgRef &r);
 
     Language getLanguageOfSymbol(const llvm::Function &f) const;
-    DemangledKey getKey(const llvm::Function &f) const;
+    DemangledKey getSymbolKey(const llvm::Function &f) const;
+    std::string getSymbolKey(llvm::StringRef symbol) const;
 
     void addOperation(std::string symbol, Operation op);
     std::optional<Profile> _profile;
@@ -168,4 +188,19 @@ inline bool promoteWrappers(OperationIndex &index, const ProgramAnalysis &_p) {
     }
 
     return changed;
+}
+
+inline Language getLanguageFromStr(std::string &str) {
+    return llvm::StringSwitch<Language>(str)
+        .Case("c", Language::C)
+        .Case("cxx", Language::CXX)
+        .Case("rust", Language::RUST)
+        .Default(Language::UNKNOWN);
+}
+
+inline ClosureRule getClosureFromStr(std::string &str) {
+    return llvm::StringSwitch<ClosureRule>(str)
+        .Case("exact", ClosureRule::EXACT)
+        .Case("call_operator", ClosureRule::CALL_OPERATOR)
+        .Default(ClosureRule::NONE);
 }

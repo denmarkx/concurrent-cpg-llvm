@@ -1,6 +1,5 @@
 #pragma once
 
-#include "program/Profile.h"
 #include "llvm/Demangle/Demangle.h"
 #include "llvm/ADT/StringRef.h"
 #include "llvm/IR/Function.h"
@@ -73,19 +72,19 @@ namespace OperationKey {
         return k;
     }
 
-    inline void rewrite(const Profile &profile, std::string &name) {
-        for (const auto &[o, n] : profile.rewrites) {
+    inline void rewrite(const std::vector<std::pair<std::string, std::string>> &rewrites, std::string &name) {
+        for (const auto &[o, n] : rewrites) {
             size_t pos = name.find(o);
             if (pos != std::string::npos)
                 name.replace(pos, o.length(), n);
         }
     }
 
-    inline DemangledKey computeKey(const Profile &profile, llvm::StringRef name) {
+    inline DemangledKey computeKey(llvm::StringRef name) {
         auto demangleKey = getItaniumKey(name);
 
-        if (demangleKey)
-            rewrite(profile, demangleKey->key);
+        if (!demangleKey)
+            return {name.str(), ""};
 
         return *demangleKey;
     }
