@@ -6,3 +6,10 @@
 - symbol: std::thread::join
   event: 2
   handle_in: 0
+- symbol: std::mutex::unlock
+  event: 4
+  object: 0
+- symbol: std::mutex::try_lock
+  event: 5
+  object: 0
+  success: nonzero

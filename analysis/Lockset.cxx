@@ -316,8 +316,9 @@ void Lockset::edgeTransfer(uint32_t instrId, unsigned int succIdx, LockState &mu
     if (!e)
         return;
 
-    // TODO: assumes success is 0.
-    // ..but that is NOT the case on win32 as tryentercriticalsection is nonzero for success.
+    // success: zero (posix trylock, c11 trylock) or nonzero (win32, c++ try_lock, etc.)
+    if (callNZ != e->op->nonZeroSuccess)
+        return;
 
     // TODO: Rust returns a Result<>
 

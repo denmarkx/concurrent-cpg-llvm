@@ -39,7 +39,17 @@ void OperationIndex::loadOperations(std::filesystem::path path) {
 
         // Symbol and event should always be the first two.
         for (auto it = std::next(x.begin(), 2); it != x.end(); it++) {
-            auto role = role_from_str(it->first.as<std::string>());
+            std::string key = it->first.as<std::string>();
+
+            // ..it's possible that the key here is success:
+            llvm::errs() << key << "\n";
+            if (key == "success") {
+                std::string v = it->second.as<std::string>();
+                summary.nonZeroSuccess = (v == "nonzero");
+                continue;
+            }
+
+            auto role = role_from_str(key);
             assert(role != std::nullopt);
 
             uint8_t idx = it->second.as<uint8_t>();

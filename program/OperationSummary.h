@@ -57,6 +57,7 @@ struct Operation {
     std::array<std::optional<ArgRef>, size_t(Role::COUNT)> roles;
     bool conditional = false;
     bool fromWrapper = false;
+    bool nonZeroSuccess = false;
 
     const std::optional<ArgRef> &operator[](Role r) const {
         return roles[size_t(r)];
