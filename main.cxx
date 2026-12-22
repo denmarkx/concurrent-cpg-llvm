@@ -24,7 +24,7 @@ int main() {
     llvm::LLVMContext ctx;
     llvm::SMDiagnostic error;
     
-    std::unique_ptr<llvm::Module> module = llvm::parseIRFile("files/once_test.ll", error, ctx);
+    std::unique_ptr<llvm::Module> module = llvm::parseIRFile("files/cxx_thread.ll", error, ctx);
 
     if (!module) {
         error.print("", llvm::errs());
@@ -42,7 +42,7 @@ int main() {
     ProgramAnalysis analysis;
     analysis.index(*module);
 
-    OperationIndex index("test.yaml", analysis);
+    OperationIndex index("profiles/cxx", analysis);
 
     PointsToAnalysis _pts(analysis, index);
     _pts.run();

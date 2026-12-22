@@ -1,0 +1,8 @@
+- symbol: std::thread::thread
+  event: 1
+  handle_out: 0
+  entry: 1
+  data: 1 # TODO ???
+- symbol: std::thread::join
+  event: 2
+  handle_in: 0

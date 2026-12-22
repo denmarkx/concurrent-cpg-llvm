@@ -1,4 +1,5 @@
 #include "OperationSummary.h"
+#include "program/OperationKey.h"
 #include "program/ProgramAnalysis.h"
 #include "llvm/ADT/StringRef.h"
 #include "llvm/IR/Argument.h"
@@ -9,8 +10,21 @@
 #include <optional>
 #include <yaml-cpp/yaml.h>
 
-OperationIndex::OperationIndex(std::string file, const ProgramAnalysis &P) : _p(P) {
-    YAML::Node data = YAML::LoadFile(file);
+OperationIndex::OperationIndex(const std::string& profile, const ProgramAnalysis &P) : _p(P) {
+    std::filesystem::path path(profile);
+    loadProfile(path / "profile.yaml");
+    loadOperations(path / "operations.yaml");
+}
+
+void OperationIndex::loadProfile(std::filesystem::path path) {
+    YAML::Node data = YAML::LoadFile(path);
+
+    std::string language = data["language"].as<std::string>();
+    _profile.emplace(Profile{language, data["rewrites"]});
+}
+
+void OperationIndex::loadOperations(std::filesystem::path path) {
+    YAML::Node data = YAML::LoadFile(path);
     for (const auto &x : data) {
         unsigned int event = x["event"].as<unsigned int>();
 
@@ -32,7 +46,7 @@ OperationIndex::OperationIndex(std::string file, const ProgramAnalysis &P) : _p(
 
             summary.roles[size_t(*role)] = argRef;
         }
-
+        llvm::errs() << "symbol = " << summary.symbol << "\n";
         _operations[summary.symbol] = summary;
     }
 
@@ -54,8 +68,17 @@ const Operation* OperationIndex::lookup(const llvm::Function &f) const {
         symbol = symbol.take_until([](char c) { return c == '$'; });
     }
 
-    auto it = _operations.find(symbol);
-    return it != _operations.end() ? &it->second : nullptr;
+    // a. exact symbol
+    if (auto it = _operations.find(symbol); it != _operations.end())
+        return &it->second;
+
+    // b. language-specific demangle (TODO: only supports itanium rn)
+    DemangledKey k = OperationKey::computeKey(*_profile, symbol);
+    if (auto it = _operations.find(k.key); it != _operations.end()) {
+        return &it->second;
+    }
+
+    return nullptr;
 }
 
 bool OperationIndex::promoteWrappers() {

@@ -1,5 +1,6 @@
 #pragma once
 
+#include "program/Profile.h"
 #include "program/ProgramAnalysis.h"
 #include "llvm/ADT/StringMap.h"
 #include "llvm/IR/Function.h"
@@ -9,6 +10,7 @@
 #include <bitset>
 #include <optional>
 #include <string>
+#include <filesystem>
 
 // TODO: i think its a bit misleading to call this an event here
 // even though it technically (will be) one..at this point is just a primitive type.
@@ -76,11 +78,14 @@ struct EventInfo {
 
 class OperationIndex {
 public:
-    OperationIndex(std::string, const ProgramAnalysis &P);
+    OperationIndex(const std::string&, const ProgramAnalysis &P);
 
     const Operation *lookup(const llvm::Function&) const;
 
 private:
+    void loadOperations(std::filesystem::path);
+    void loadProfile(std::filesystem::path);
+
     bool promoteWrappers();
     const llvm::CallBase* findSinglePrimitive(const llvm::Function &f) const;
     const bool remapParameters(const llvm::CallBase &inner, ArgRef &r);
@@ -100,5 +105,6 @@ private:
 
 private:
     llvm::StringMap<Operation> _operations;
+    std::optional<Profile> _profile;
     const ProgramAnalysis& _p;
 };

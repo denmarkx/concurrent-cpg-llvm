@@ -1,0 +1,3 @@
+language: cxx
+rewrites:
+  - {from: "std::__1::", to: "std::"}
