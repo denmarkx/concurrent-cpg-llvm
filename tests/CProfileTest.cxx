@@ -17,8 +17,9 @@ int main(int argc, char **argv) {
     std::string program_name = program_file.substr(0, program_file.size()-3);
     llvm::errs() << program_name << "\n";
 
+    OperationIndex index("../test.yaml");
     const ProgramAnalysis &p = loadFile("../tests/c/" + program_file);
-    OperationIndex index("../test.yaml", p);
+    promoteWrappers(index, p);
     PointsToAnalysis pta(p, index);
     pta.run();
 

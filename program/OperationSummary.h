@@ -78,17 +78,22 @@ struct EventInfo {
 
 class OperationIndex {
 public:
-    OperationIndex(const std::string&, const ProgramAnalysis &P);
+    OperationIndex(const std::string&);
 
     const Operation *lookup(const llvm::Function&) const;
+
+    bool isInlineHelper(const llvm::Function &f) const;
+    bool promoteWrappers(const ProgramAnalysis &_p);
+
+    const llvm::CallBase* findSinglePrimitive(const llvm::Function &f) const;
+    const bool remapParameters(const llvm::CallBase &inner, ArgRef &r);
+
+    void addOperation(std::string symbol, Operation op);
+    std::optional<Profile> _profile;
 
 private:
     void loadOperations(std::filesystem::path);
     void loadProfile(std::filesystem::path);
-
-    bool promoteWrappers();
-    const llvm::CallBase* findSinglePrimitive(const llvm::Function &f) const;
-    const bool remapParameters(const llvm::CallBase &inner, ArgRef &r);
 
 private:
     inline std::optional<Role> role_from_str(llvm::StringRef str) {
@@ -105,6 +110,49 @@ private:
 
 private:
     llvm::StringMap<Operation> _operations;
-    std::optional<Profile> _profile;
-    const ProgramAnalysis& _p;
 };
+
+inline bool promoteWrappers(OperationIndex &index, const ProgramAnalysis &_p) {
+    bool changed = false;
+    bool again = true;
+
+    while(again) {
+        again = false;
+
+        for (const FunctionInfo &fi : _p.getFunctions()) {
+            const llvm::Function &f = *fi.f;
+            if (index.lookup(f))
+                continue;
+            
+            const llvm::CallBase *inner = index.findSinglePrimitive(f);
+            if (!inner)
+                continue;
+
+            Operation x = *index.lookup(*inner->getCalledFunction());
+            bool valid = true;
+            for (std::optional<ArgRef> &r : x.roles) {
+                if (r)
+                    valid = valid && index.remapParameters(*inner, *r);
+            }
+
+            if (!valid)
+                continue;
+
+            // Identify if the call's block post-doms the entry:
+            x.conditional = x.conditional ||
+                !_p.getPostDomTree(_p.getFuncId(&f)).dominates(inner->getParent(), &f.getEntryBlock());
+
+            // Fairly confident that we can do this after everything..
+            llvm::StringRef s = f.getName();
+            s.consume_front("\1");
+            x.symbol = s;
+            x.fromWrapper = true;
+            index.addOperation(x.symbol, x);
+
+            again = true;
+            changed = true;
+        }
+    }
+
+    return changed;
+}

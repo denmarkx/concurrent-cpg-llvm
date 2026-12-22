@@ -26,7 +26,12 @@ namespace OperationKey {
         for (size_t i=0; i < s.size(); i++) {
             char c = s[i];
 
-            if (c == 'c' && (depth > 0 || (i > 0 && (isalnum((unsigned char)s[i-1]) || s[i-1] == '_' || s[i-1] == '>')))) {
+            if (depth == 0 && c == '<' && llvm::StringRef(out).starts_with("operator")) {
+                out += c;
+                continue;
+            }
+
+            if (c == '<' && (depth > 0 || (i > 0 && (isalnum((unsigned char)s[i-1]) || s[i-1] == '_' || s[i-1] == '>')))) {
                 depth++;
                 continue;
             }

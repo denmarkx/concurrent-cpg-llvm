@@ -9,8 +9,9 @@
 #include "llvm/ADT/ArrayRef.h"
 
 int main() {
+    OperationIndex index("../test.yaml");
     const ProgramAnalysis &p = loadFile("../tests/ir/memory_model.ll");
-    OperationIndex index("../test.yaml", p);
+    promoteWrappers(index, p);
     PointsToAnalysis pta(p, index);
     pta.run();
 

@@ -3,8 +3,8 @@
 #include <llvm/Support/raw_ostream.h>
 
 static bool DumpDebugInfo = false;
-static bool DumpConstraintInfo = 1;
-static bool DumpResultInfo = 1;
+static bool DumpConstraintInfo = false;
+static bool DumpResultInfo = false;
 static bool SilenceEmptyPtsSetInfo = true;
 
 void Andersen::runConstraintSolver() {

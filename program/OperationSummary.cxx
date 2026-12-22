@@ -1,6 +1,5 @@
 #include "OperationSummary.h"
 #include "program/OperationKey.h"
-#include "program/ProgramAnalysis.h"
 #include "llvm/ADT/StringRef.h"
 #include "llvm/IR/Argument.h"
 #include "llvm/IR/Function.h"
@@ -10,7 +9,7 @@
 #include <optional>
 #include <yaml-cpp/yaml.h>
 
-OperationIndex::OperationIndex(const std::string& profile, const ProgramAnalysis &P) : _p(P) {
+OperationIndex::OperationIndex(const std::string& profile) {
     std::filesystem::path path(profile);
     loadProfile(path / "profile.yaml");
     loadOperations(path / "operations.yaml");
@@ -20,7 +19,12 @@ void OperationIndex::loadProfile(std::filesystem::path path) {
     YAML::Node data = YAML::LoadFile(path);
 
     std::string language = data["language"].as<std::string>();
-    _profile.emplace(Profile{language, data["rewrites"]});
+    Profile p{language, data["rewrites"]};
+
+    for (const YAML::Node &node : data["inlines"])
+        p.inlines.push_back(node.as<std::string>());
+
+    _profile = p;
 }
 
 void OperationIndex::loadOperations(std::filesystem::path path) {
@@ -46,11 +50,8 @@ void OperationIndex::loadOperations(std::filesystem::path path) {
 
             summary.roles[size_t(*role)] = argRef;
         }
-        llvm::errs() << "symbol = " << summary.symbol << "\n";
         _operations[summary.symbol] = summary;
     }
-
-    promoteWrappers();
 }
 
 const Operation* OperationIndex::lookup(const llvm::Function &f) const {
@@ -79,52 +80,6 @@ const Operation* OperationIndex::lookup(const llvm::Function &f) const {
     }
 
     return nullptr;
-}
-
-bool OperationIndex::promoteWrappers() {
-    bool changed = false;
-    bool again = true;
-
-    while(again) {
-        again = false;
-
-        for (const FunctionInfo &fi : _p.getFunctions()) {
-            const llvm::Function &f = *fi.f;
-            if (lookup(f))
-                continue;
-            
-            const llvm::CallBase *inner = findSinglePrimitive(f);
-            if (!inner)
-                continue;
-
-            Operation x = *lookup(*inner->getCalledFunction());
-            bool valid = true;
-            for (std::optional<ArgRef> &r : x.roles) {
-                if (r)
-                    valid = valid && remapParameters(*inner, *r);
-            }
-
-            if (!valid)
-                continue;
-
-            // Identify if the call's block post-doms the entry:
-            x.conditional = x.conditional ||
-                !_p.getPostDomTree(_p.getFuncId(&f)).dominates(inner->getParent(), &f.getEntryBlock());
-
-
-            // Fairly confident that we can do this after everything..
-            llvm::StringRef s = f.getName();
-            s.consume_front("\1");
-            x.symbol = s;
-            x.fromWrapper = true;
-            _operations[x.symbol] = std::move(x);
-
-            again = true;
-            changed = true;
-        }
-    }
-
-    return changed;
 }
 
 /*
@@ -161,4 +116,18 @@ const bool OperationIndex::remapParameters(const llvm::CallBase &inner, ArgRef &
 
     r.index = arg->getArgNo();
     return true;
+}
+
+bool OperationIndex::isInlineHelper(const llvm::Function &f) const {
+    if (_profile->inlines.empty())
+        return false;
+
+    DemangledKey k = OperationKey::computeKey(*_profile, f.getName());
+    return llvm::any_of(_profile->inlines, [&](const std::string &s) {
+        return k.key.starts_with(s);
+    });
+}
+
+void OperationIndex::addOperation(std::string symbol, Operation op) {
+    _operations[symbol] = std::move(op);
 }

@@ -1,3 +1,12 @@
 language: cxx
 rewrites:
   - {from: "std::__1::", to: "std::"}
+inlines: [
+  "std::__atomic_base",
+  "std::atomic",
+  "std::__atomic_impl",
+  "std::atomic_thread_fence",
+  "std::__cxx_atomic",
+  "std::__to_gcc_order",
+  "std::__to_gcc_failure_order"
+]

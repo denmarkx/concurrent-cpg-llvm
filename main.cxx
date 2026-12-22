@@ -9,6 +9,7 @@
 #include "andersen/PointsToAnalysis.h"
 #include "parsing/GraphParserPass.h"
 #include "parsing/Neo4jBuilder.h"
+#include "program/AtomicNormalization.h"
 #include "program/OperationSummary.h"
 #include "program/ProgramAnalysis.h"
 #include "subgraph/ControlFlowGraph.h"
@@ -24,7 +25,7 @@ int main() {
     llvm::LLVMContext ctx;
     llvm::SMDiagnostic error;
     
-    std::unique_ptr<llvm::Module> module = llvm::parseIRFile("files/cxx_thread.ll", error, ctx);
+    std::unique_ptr<llvm::Module> module = llvm::parseIRFile("files/cxx_atomics.ll", error, ctx);
 
     if (!module) {
         error.print("", llvm::errs());
@@ -39,10 +40,16 @@ int main() {
     // PM.add(new ControlFlowGraph(*nodeMgr, *subgraphMgr));
     PM.run(*module);
 
+    OperationIndex index("profiles/cxx");
+
+    inlineAtomicHelpers(*module, index);
+
     ProgramAnalysis analysis;
     analysis.index(*module);
 
-    OperationIndex index("profiles/cxx", analysis);
+    promoteWrappers(index, analysis);
+
+    llvm::errs() << *module << "\n";
 
     PointsToAnalysis _pts(analysis, index);
     _pts.run();

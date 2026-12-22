@@ -19,6 +19,7 @@ enum class Language : uint8_t {
 struct Profile {
     Language lang;
     std::vector<std::pair<std::string, std::string>> rewrites;
+    std::vector<std::string> inlines;
 
     Profile(std::string language, const YAML::Node &nodes) {
         lang = llvm::StringSwitch<Language>(language)

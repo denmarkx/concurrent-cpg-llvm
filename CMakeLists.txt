@@ -16,7 +16,7 @@ find_package(yaml-cpp REQUIRED)
 include_directories(${LLVM_INCLUDE_DIRS})
 add_definitions(${LLVM_DEFINITIONS})
 
-set(LLVM_LINK_COMPONENTS Core Support Analysis IRReader)
+set(LLVM_LINK_COMPONENTS Core Support Analysis IRReader Passes)
 llvm_map_components_to_libnames(LLVM_LIBS ${LLVM_LINK_COMPONENTS})
 
 set(SOURCES
@@ -35,6 +35,7 @@ set(SOURCES
     # parsing/Neo4jBuilder.cxx
     program/ProgramAnalysis.cxx
     program/OperationSummary.cxx
+    program/AtomicNormalization.cxx
     program/CallGraph.cxx
     analysis/ThreadResolver.cxx
     analysis/SyncModel.cxx

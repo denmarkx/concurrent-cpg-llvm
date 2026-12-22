@@ -360,7 +360,6 @@ void Lockset::buildAccesses() {
         const llvm::Value *ptr = llvm::getLoadStorePointerOperand(instr);
 
         if (_tr.getThreadsExecuting(i).empty()) {
-            llvm::errs() << "empty for " << *instr << "\n";
             continue;
         }
 
