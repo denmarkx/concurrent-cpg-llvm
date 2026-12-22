@@ -6,6 +6,8 @@
 #include "program/ProgramAnalysis.h"
 #include "llvm/ADT/DenseMap.h"
 #include "llvm/ADT/SetVector.h"
+#include "llvm/ADT/SparseBitVector.h"
+#include "llvm/IR/InstrTypes.h"
 #include "llvm/IR/Value.h"
 #include <map>
 #include <memory>
@@ -25,6 +27,7 @@ struct PtsObj {
     std::map<uint64_t, uint32_t> fields;
     unsigned int stride = 0;
     bool singleton = false;
+    bool collapsed = false;
 };
 
 struct PtsLoc {
@@ -59,7 +62,10 @@ public:
     llvm::DenseMap<uint32_t, llvm::SmallVector<const llvm::Function*, 2>> callTgts;
     std::vector<SpawnInfo> spawns;
     std::vector<SpawnInfo> onceCalls;
+    std::vector<SpawnInfo> callbacks;
     llvm::SmallSetVector<const llvm::Function*, 8> escaped;
+
+    const llvm::SparseBitVector<> &getHandleOf(const llvm::CallBase &cs) const;
 
 private:
     ObjectKind kindOf(const llvm::Value *site, NodeIndex base) const;
@@ -73,4 +79,5 @@ private:
     std::vector<uint32_t> _locOfNode;
     std::vector<NodeIndex> _nodeOfLoc;
     mutable llvm::DenseMap<NodeIndex, llvm::SparseBitVector<>> _cache;
+    llvm::DenseMap<const llvm::CallBase*, llvm::SparseBitVector<>> _handles;
 };

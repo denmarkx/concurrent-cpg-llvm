@@ -1,4 +1,5 @@
 #include "OperationSummary.h"
+#include "program/LanguageUtils.h"
 #include "program/OperationKey.h"
 #include "llvm/ADT/StringRef.h"
 #include "llvm/IR/Argument.h"
@@ -19,10 +20,16 @@ void OperationIndex::loadProfile(std::filesystem::path path) {
     YAML::Node data = YAML::LoadFile(path);
 
     std::string language = data["language"].as<std::string>();
-    Profile p{language, data["rewrites"]};
+    std::string closure = "";
+    if (data["closure"].IsDefined())
+        closure = data["closure"].as<std::string>();
+    Profile p{language, closure, data["rewrites"]};
 
     for (const YAML::Node &node : data["inlines"])
         p.inlines.push_back(node.as<std::string>());
+
+    for (const YAML::Node &node : data["allocators"])
+        p.allocators.push_back(node.as<std::string>());
 
     _profile = p;
 }
@@ -140,4 +147,31 @@ bool OperationIndex::isInlineHelper(const llvm::Function &f) const {
 
 void OperationIndex::addOperation(std::string symbol, Operation op) {
     _operations[symbol] = std::move(op);
+}
+
+Language OperationIndex::getLanguageOfSymbol(const llvm::Function &f) const {
+    std::string symbol = OperationKey::computeKey(*_profile, f.getName()).key;
+    if (symbol.starts_with("_R"))
+        return Language::RUST;
+    if (symbol.starts_with("_Z"))
+        return Language::CXX;
+    return Language::C;
+}
+
+DemangledKey OperationIndex::getKey(const llvm::Function &f) const {
+    return OperationKey::computeKey(*_profile, f.getName());
+}
+
+bool OperationIndex::isAllocator(const llvm::Function &f) const {
+    if (_profile->allocators.empty())
+        return false;
+
+    DemangledKey k = OperationKey::computeKey(*_profile, f.getName());
+    return llvm::any_of(_profile->allocators, [&](const std::string &s) {
+        return k.key == s;
+    });
+}
+
+ClosureRule OperationIndex::getClosureRule(Language l) const {
+    return _profile->closure;
 }

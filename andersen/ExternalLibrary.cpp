@@ -3,6 +3,7 @@
 #include "NodeFactory.h"
 #include "NodeMapUtil.h"
 
+#include "program/OperationKey.h"
 #include "program/OperationSummary.h"
 
 #include "llvm/ADT/STLExtras.h"
@@ -142,12 +143,21 @@ bool Andersen::addConstraintForExternalLibrary(const CallBase *cs, const Functio
   if (lookupName(noopFuncs, n))
     return true;
 
+  // llvm.threadlocal.localaddress
+  if (name.starts_with("llvm.threadlocal.address")) {
+    NodeIndex arg0 = argNode(0);
+    if (retIndex != AndersNodeFactory::InvalidIndex && arg0 != AndersNodeFactory::InvalidIndex)
+      constraints.emplace_back(AndersConstraint::COPY, retIndex, arg0);
+    return true;
+  }
+
   // handle allockind("alloc") annotations or realloc.
   AllocFnKind kind = f->getAttributes().getAllocKind();
   bool isReallocLike = lookupName(reallocFuncs, n) ||
                        (kind & AllocFnKind::Realloc) != AllocFnKind::Unknown;
   if (lookupName(mallocFuncs, n) || isReallocLike ||
-      (kind & AllocFnKind::Alloc) != AllocFnKind::Unknown) {
+      (kind & AllocFnKind::Alloc) != AllocFnKind::Unknown ||
+      (_primitives && _primitives->isAllocator(*f))) {
     NodeIndex objIndex = nodeFactory.createObjectNode(cs);
     if (name == "posix_memalign") {
       NodeIndex outIndex = argNode(0);
@@ -244,24 +254,56 @@ bool Andersen::addConstraintForPrimitive(const CallBase *cs, const Function *f) 
 
   switch(p->event) {
     case Event::THREAD_SPAWN:
+    case Event::CALLS:
     case Event::ONCE: {
-      llvm::errs() << "ts\n";
       unsigned int idx = spawnSites.size();
-      NodeIndex data = (*p)[Role::DATA] ? argumentNode(cs, *(*p)[Role::DATA]) : AndersNodeFactory::InvalidIndex;
-      llvm::errs() << "data = " << data << "\n";
-      spawnSites.push_back({cs, p, data, {}});
+      SpawnSite site{cs, p, AndersNodeFactory::InvalidIndex, {}, {}};
 
-      if ((*p)[Role::ENTRY]) {
-        llvm::errs() << "role = entry\n";
-        NodeIndex entry = argumentNode(cs, *(*p)[Role::ENTRY]);
-        llvm::errs() << "entry = " << entry << "\n";
-        if (entry != AndersNodeFactory::InvalidIndex) {
-          llvm::errs() << "deferred routine pb to solver\n";
-          llvm::errs() << "   cs = " << *cs << "\n";
-          llvm::errs() << "   idx = " << idx << "\n";
-          addDeferredCall(entry, {DeferredCall::Spawn, cs, idx});
+      // arg idx -> formal arg; every following arg to the following param
+      if (const std::optional<ArgRef> &d = (*p)[Role::DATA]) {
+        unsigned int last = d->rest ? cs->arg_size() - 1 : d->index;
+        for (unsigned int a=d->index; a <= last && a < cs->arg_size(); a++) {
+          ArgRef r = *d;
+          r.index = uint8_t(a);
+          NodeIndex n = argumentNode(cs, r);
+          if (n != AndersNodeFactory::InvalidIndex)
+            site.args.push_back({n, unsigned(d->param + (a - d->index))});
+        }
+        site.data = site.args.empty() ? AndersNodeFactory::InvalidIndex : site.args[0].first;
+      }
+
+      // the handle of a spawn that returns it.
+      const std::optional<ArgRef> &h = (*p)[Role::HANDLE_OUT];
+      if ((h && h->index == 0xff)) {
+        NodeIndex obj = nodeFactory.createObjectNode(cs);
+        handleObjs[cs] = obj;
+        if (typeContainsPointer(cs->getType())) {
+          NodeIndex ret = nodeFactory.getValueNodeFor(cs);
+          if (ret != AndersNodeFactory::InvalidIndex)
+            constraints.emplace_back(AndersConstraint::ADDR_OF, ret, obj);
         }
       }
+      spawnSites.push_back(site);
+
+      if (const std::optional<ArgRef> &e = (*p)[Role::ENTRY]) {
+        NodeIndex entry = argumentNode(cs, {e->index, e->deref});
+        if (entry != AndersNodeFactory::InvalidIndex)
+          addDeferredCall(entry, {DeferredCall::Spawn, cs, idx});
+
+        // prelimary work for rust closures
+        DemangledKey k = _primitives->getKey(*f);
+        if (e->closure && !k.generic.empty()) {
+          ClosureRule rule = _primitives->getClosureRule(_primitives->getLanguageOfSymbol(*f));
+          if (rule != ClosureRule::NONE) {
+            std::string want = rule == ClosureRule::EXACT ? k.generic : k.generic + "::operator()";
+            for (const Function &g : *f->getParent()) {
+              if (!g.isDeclaration() && _primitives->getKey(g).key == want)
+                bindSpawnRoutine(idx, &g);
+            }
+          }
+        }
+      }
+
       return true;
       break;
     }
@@ -271,19 +313,16 @@ bool Andersen::addConstraintForPrimitive(const CallBase *cs, const Function *f) 
 }
 
 void Andersen::bindSpawnRoutine(unsigned idx, const Function *routine) {
-  llvm::errs() << "bindSpawnRoutine\n";
   if (llvm::is_contained(spawnSites[idx].routines, routine))
     return;
 
   spawnSites[idx].routines.push_back(routine);
-  NodeIndex data = spawnSites[idx].data;
-
   if (routine->isDeclaration())
     return;
 
-  if (data != AndersNodeFactory::InvalidIndex && routine->arg_size() > 0
-    && typeContainsPointer(routine->getArg(0)->getType())) {
-    addConstraint(AndersConstraint::COPY, nodeFactory.getValueNodeFor(routine->getArg(0)), data);
+  for (auto [data, formal] : spawnSites[idx].args) {
+    if (formal < routine->arg_size() && typeContainsPointer(routine->getArg(formal)->getType()))
+        addConstraint(AndersConstraint::COPY, nodeFactory.getValueNodeFor(routine->getArg(formal)), data);
   }
 
   NodeIndex retIdx = nodeFactory.getReturnNodeFor(routine);

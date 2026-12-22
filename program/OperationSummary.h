@@ -1,5 +1,7 @@
 #pragma once
 
+#include "program/LanguageUtils.h"
+#include "program/OperationKey.h"
 #include "program/Profile.h"
 #include "program/ProgramAnalysis.h"
 #include "llvm/ADT/StringMap.h"
@@ -31,6 +33,7 @@ enum class Event : uint8_t {
     BARRIER_INIT,
     BARRIER_WAIT,
     ONCE,
+    CALLS,
     COUNT,
 };
 
@@ -49,6 +52,9 @@ struct ArgRef {
     uint8_t index;
     std::optional<uint32_t> deref;
     std::optional<int64_t> constant;
+    bool closure = false;
+    bool rest = false;
+    uint8_t param = 0;
 };
 
 struct Operation {
@@ -83,11 +89,17 @@ public:
 
     const Operation *lookup(const llvm::Function&) const;
 
+    ClosureRule getClosureRule(Language l) const;
+
     bool isInlineHelper(const llvm::Function &f) const;
+    bool isAllocator(const llvm::Function &f) const;
     bool promoteWrappers(const ProgramAnalysis &_p);
 
     const llvm::CallBase* findSinglePrimitive(const llvm::Function &f) const;
     const bool remapParameters(const llvm::CallBase &inner, ArgRef &r);
+
+    Language getLanguageOfSymbol(const llvm::Function &f) const;
+    DemangledKey getKey(const llvm::Function &f) const;
 
     void addOperation(std::string symbol, Operation op);
     std::optional<Profile> _profile;

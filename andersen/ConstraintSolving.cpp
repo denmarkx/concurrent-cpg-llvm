@@ -608,12 +608,24 @@ void Andersen::addDeferredCall(NodeIndex n, DeferredCall d) {
     _deferredAdded.push_back({rep, d});
 }
 
+static bool checkCallType(const CallBase &cs, const Function &f) {
+  FunctionType *ct = cs.getFunctionType();
+  FunctionType *ft = f.getFunctionType();
+  if (ft->isVarArg() ? ct->getNumParams() < ft->getNumParams() : ct->getNumParams() != ft->getNumParams())
+    return false;
+  for (unsigned int i=0; i < ft->getNumParams(); i++) {
+    if (ct->getParamType(i)->isPointerTy() != ft->getParamType(i)->isPointerTy())
+      return false;
+  }
+  return ct->getReturnType()->isVoidTy() || !ft->getReturnType()->isVoidTy();
+}
+
 void Andersen::fireDeferredCall(const DeferredCall &d, NodeIndex v) {
   const Function *f = dyn_cast_or_null<Function>(nodeFactory.getValueForNode(v));
   bool isCode = f && v == nodeFactory.getObjectNodeFor(f);
   switch (d.kind) {
   case DeferredCall::Indirect: 
-    if (isCode)
+    if (isCode && checkCallType(*d.cs, *f))
       addConstraintForCallee(d.cs, f);
     break;
   case DeferredCall::Escaped:

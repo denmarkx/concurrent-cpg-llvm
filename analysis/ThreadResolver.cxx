@@ -4,6 +4,7 @@
 #include "llvm/ADT/BitVector.h"
 #include "llvm/ADT/STLExtras.h"
 #include "llvm/ADT/SmallVector.h"
+#include "llvm/ADT/SparseBitVector.h"
 #include "util/Debug.h"
 #include <deque>
 
@@ -322,7 +323,18 @@ unsigned int ThreadResolver::getWritersOf(uint32_t loc) const {
     const auto &insts = _p.getInstructions();
     for (uint32_t i=0; i < insts.size() && n < 2; i++) {
         if (auto *store = llvm::dyn_cast<llvm::StoreInst>(insts[i])) {
-            if (_pta.ptsOf(store->getPointerOperand()).test(loc))
+            if (_s.lookup(*store->getFunction()))
+                continue;
+
+            uint32_t fn = _p.getFunctionByInstrId(i);
+            if (llvm::none_of(_threads, [&](const Thread &t) {
+                return t.exec[fn] != Count::Zero;
+            })) {
+                continue;
+            }
+
+            const llvm::SparseBitVector<> &p = _pta.ptsOf(store->getPointerOperand());
+            if (p.test(loc) && p.count() == 1)
                 n++;
             continue;
         }

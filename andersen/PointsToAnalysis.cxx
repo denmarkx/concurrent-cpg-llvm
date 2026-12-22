@@ -1,9 +1,23 @@
 #include "andersen/PointsToAnalysis.h"
 #include "andersen/Andersen.h"
 #include "andersen/NodeFactory.h"
+#include "llvm/ADT/SparseBitVector.h"
 #include "llvm/IR/GlobalValue.h"
 #include "llvm/IR/GlobalVariable.h"
 #include "llvm/IR/Instructions.h"
+
+static bool checkMerge(const llvm::Value *site, unsigned int stride) {
+    if (stride == 0)
+        return false;
+    std::optional<uint64_t> size;
+    if (auto *g = llvm::dyn_cast_or_null<llvm::GlobalVariable>(site))
+        size = g->getParent()->getDataLayout().getTypeAllocSize(g->getValueType());
+    else if (auto *a = llvm::dyn_cast_or_null<llvm::AllocaInst>(site))
+        if (auto s = a->getAllocationSize(a->getModule()->getDataLayout()); s && !s->isScalable()) {
+            size = s->getFixedValue();
+        }
+    return !size || *size > stride;
+}
 
 void PointsToAnalysis::run() {
     _andersen = std::make_unique<Andersen>(*_program.m, &_opIndex, true);
@@ -23,6 +37,7 @@ void PointsToAnalysis::run() {
             
             objs.push_back({kindOf(site, base), site});
             objs.back().stride = factory.getObjectStride(base);
+            objs.back().collapsed = checkMerge(site, objs.back().stride);
         }
 
         PtsObj &obj = objs[it->second];
@@ -38,16 +53,23 @@ void PointsToAnalysis::run() {
 
     for (auto &[cs, tgts] : _andersen->callTargets)
         if (uint32_t id = _program.getInstrId(cs); id != ~0u)
-            callTgts[_program.getInstrId(cs)] = tgts;
+            callTgts[id] = tgts;
 
     for (const Andersen::SpawnSite &s : _andersen->spawnSites) {
         SpawnInfo info{_program.getInstrId(s.cs), s.prim, s.data, s.routines};
 
         if (s.prim->event == Event::ONCE) {
             onceCalls.push_back(info);
+        } else if (s.prim->event == Event::CALLS) {
+            callbacks.push_back(info);
         }
         else
             spawns.push_back(info);
+    }
+
+    for (auto &[cs, obj] : _andersen->handleObjs) {
+        if (_locOfNode[obj] != ~0u)
+            _handles[cs].set(_locOfNode[obj]);
     }
 
     escaped = _andersen->escapedFuncs;
@@ -72,6 +94,12 @@ const llvm::SparseBitVector<>& PointsToAnalysis::ptsOf(const llvm::Value *v) con
     const AndersNodeFactory &factory = _andersen->getNodeFactory();
     NodeIndex n = factory.lookupValueNode(v->stripPointerCasts());
     return n == AndersNodeFactory::InvalidIndex ? e : translate(factory.getMergeTarget(n));
+}
+
+const llvm::SparseBitVector<>& PointsToAnalysis::getHandleOf(const llvm::CallBase &cs) const {
+    static const llvm::SparseBitVector<> e;
+    auto it = _handles.find(&cs);
+    return it == _handles.end() ? e : it->second;
 }
 
 const llvm::SparseBitVector<>& PointsToAnalysis::contentsOf(uint32_t locId) const {

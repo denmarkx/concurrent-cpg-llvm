@@ -165,8 +165,10 @@ public:
     const Operation *prim;
     NodeIndex data;
     llvm::SmallVector<const llvm::Function *, 2> routines;
+    llvm::SmallVector<std::pair<NodeIndex, unsigned int>, 2> args;
   };
 
+  llvm::DenseMap<const llvm::CallBase*, NodeIndex> handleObjs;
   llvm::DenseMap<const llvm::CallBase *, llvm::SmallVector<const llvm::Function *, 2>> callTargets;
   std::vector<SpawnSite> spawnSites;
   llvm::SmallSetVector<const llvm::Function *, 8> escapedFuncs;

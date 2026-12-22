@@ -49,8 +49,6 @@ int main() {
 
     promoteWrappers(index, analysis);
 
-    llvm::errs() << *module << "\n";
-
     PointsToAnalysis _pts(analysis, index);
     _pts.run();
 
