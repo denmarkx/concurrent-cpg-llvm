@@ -1,4 +1,5 @@
 language: cxx
+closure: call_operator
 rewrites:
   - {from: "std::__1::", to: "std::"}
 inlines: [
@@ -9,4 +10,10 @@ inlines: [
   "std::__cxx_atomic",
   "std::__to_gcc_order",
   "std::__to_gcc_failure_order"
+]
+allocators: [
+  "_Znwm",
+  "_Znam",
+  "_ZnwmSt11align_val_t",
+  "_ZnamSt11align_val_t",
 ]

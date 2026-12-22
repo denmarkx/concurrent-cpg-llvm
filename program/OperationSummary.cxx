@@ -31,7 +31,7 @@ void OperationIndex::loadProfile(std::filesystem::path path) {
         p.inlines.push_back(node.as<std::string>());
 
     for (const YAML::Node &node : data["allocators"])
-        p.allocators.push_back(node.as<std::string>());
+        p.allocators.insert(node.as<std::string>());
 
     for (const YAML::Node &n : data["rewrites"]) {
         std::string from = n["from"].as<std::string>();
@@ -180,10 +180,11 @@ bool OperationIndex::isAllocator(const llvm::Function &f) const {
     if (_profile->allocators.empty())
         return false;
 
+    if (_profile->allocators.contains(f.getName().str()))
+        return true;
+
     DemangledKey k = getSymbolKey(f);
-    return llvm::any_of(_profile->allocators, [&](const std::string &s) {
-        return k.key == s;
-    });
+    return _profile->allocators.contains(k.key);
 }
 
 ClosureRule OperationIndex::getClosureRule(Language l) const {

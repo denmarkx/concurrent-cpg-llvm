@@ -11,6 +11,7 @@
 #include <optional>
 #include <string>
 #include <filesystem>
+#include <unordered_set>
 
 // TODO: i think its a bit misleading to call this an event here
 // even though it technically (will be) one..at this point is just a primitive type.
@@ -99,7 +100,7 @@ struct Profile {
     ClosureRule closure = ClosureRule::NONE;
     std::vector<std::pair<std::string, std::string>> rewrites;
     std::vector<std::string> inlines;
-    std::vector<std::string> allocators;
+    std::unordered_set<std::string> allocators;
 };
 
 class OperationIndex {
