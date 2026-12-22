@@ -25,7 +25,7 @@ int main() {
     llvm::LLVMContext ctx;
     llvm::SMDiagnostic error;
     
-    std::unique_ptr<llvm::Module> module = llvm::parseIRFile("files/cxx_trylock.ll", error, ctx);
+    std::unique_ptr<llvm::Module> module = llvm::parseIRFile("files/cxx_lambda.ll", error, ctx);
 
     if (!module) {
         error.print("", llvm::errs());
