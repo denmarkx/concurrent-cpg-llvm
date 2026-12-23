@@ -122,6 +122,9 @@ std::vector<SyncEvent> buildSyncEvents(const ProgramAnalysis &p, const PointsToA
                 continue;
             }
 
+            if (getSyncKind(p->event) == SyncKind::NO_SYNC)
+                continue;
+
             SyncEvent e{i, getSyncKind(p->event), p};
             e.hasSingleCallee = operations.size() == 1;
 

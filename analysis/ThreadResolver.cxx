@@ -46,6 +46,13 @@ void ThreadResolver::buildCallGraph() {
         }
     }
 
+    for (const SpawnInfo &c : _pta.callbacks) {
+        for (const llvm::Function *f : c.routines) {
+            if (!f->isDeclaration())
+                _callGraph.addEdge(_p.getFunctionByInstrId(c.site), _p.getFuncId(f), c.site, false);
+        }
+    }
+
     for (const SpawnInfo &o : _pta.onceCalls) {
         for (const llvm::Function *f : o.routines) {
             if (!f->isDeclaration()) {
