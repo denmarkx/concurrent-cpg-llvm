@@ -19,6 +19,12 @@ ThreadResolver::ThreadResolver(const ProgramAnalysis &P, PointsToAnalysis &PTA, 
 void ThreadResolver::run() {
     buildCallGraph();
     discoverMainThread();
+
+    if (_threads.empty()) {
+        WARN("No main thread!");
+        return;
+    }
+
     discover();
     computeCounts();
     makeSingleton();

@@ -53,12 +53,14 @@ void ProgramAnalysis::index(const llvm::Module &module) {
 }
 
 uint32_t ProgramAnalysis::getInstrId(const llvm::Instruction *inst) const {
-    return _instr2Id.lookup(inst);
+    auto it = _instr2Id.find(inst);
+    return it == _instr2Id.end() ? ~0u : it->second;
 }
 
 
 uint32_t ProgramAnalysis::getFuncId(const llvm::Function *f) const {
-    return _func2Id.lookup(f);
+    auto it = _func2Id.find(f);
+    return it == _func2Id.end() ? ~0u : it->second;
 }
 
 const std::vector<FunctionInfo>& ProgramAnalysis::getFunctions() const {

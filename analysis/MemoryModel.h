@@ -146,6 +146,8 @@ private:
     std::optional<AtomicFlag> matchAtomicFlag(uint32_t l);
     std::optional<GuardEdge> guardsOnEqual(uint32_t r, int64_t v) const;
 
+    uint32_t getEventOf(const SyncEvent*) const;
+
 private:
     const ProgramAnalysis &_p;
     const PointsToAnalysis &_pta;

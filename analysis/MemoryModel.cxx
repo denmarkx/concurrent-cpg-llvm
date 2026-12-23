@@ -261,17 +261,21 @@ void MemoryModel::buildProgramOrder() {
 void MemoryModel::buildSynchronizesWith() {
     for (const SyncEvent &s : _syncEvents) {
         if (s.kind == SyncKind::SPAWN) {
+            uint32_t evt = getEventOf(&s);
             for (uint32_t t : _tr.getSpawnedAt(s.instr)) {
-                    DEBUG("buildSynchronizesWith: new spawn edge.");
+                if (evt == ~0u)
+                    break;
+                DEBUG("buildSynchronizesWith: new spawn edge.");
                 addEdge({_syncOf.lookup(&s), _startEvents[t], Relations::SW});
             }
         }
 
         if (s.kind == SyncKind::JOIN) {
+            uint32_t evt = getEventOf(&s);
             for (uint32_t t : _tr.getJoinedAt(s.instr)) {
-                if (_tr.getAllThreads()[t].fullJoin) {
+                if (evt != ~0u && _tr.getAllThreads()[t].fullJoin) {
                     DEBUG("buildSynchronizesWith: new join edge.");
-                    addEdge({_exitEvents[t], _syncOf.lookup(&s), Relations::SW});
+                    addEdge({_exitEvents[t], evt, Relations::SW});
                 }
             }
         }
@@ -364,7 +368,10 @@ void MemoryModel::buildBarrierEdges() {
                 break;
             }
 
-            uint32_t evt = _syncOf.lookup(&e);
+            uint32_t evt = getEventOf(&e);
+            if (evt == ~0u)
+                continue;
+
             for (uint32_t t : _events[evt].threads) {
                 const Thread &thread = _tr.getAllThreads()[t];
                 if (thread.m != Count::One || _tr.getCountInThread(e.instr, thread) != Count::One) {
@@ -401,10 +408,11 @@ void MemoryModel::buildOnceEdges() {
             continue;
 
         for (const SyncEvent &o : _syncEvents) {
-            if (o.kind == SyncKind::ONCE && o.strong && o.lockLocation == flag) {
+            uint32_t evt = getEventOf(&o);
+            if (evt != ~0u && o.kind == SyncKind::ONCE && o.strong && o.lockLocation == flag) {
                 for (uint32_t ta : a.threads) {
-                    for (uint32_t to : _events[_syncOf.lookup(&o)].threads) {
-                        addEdge({a.id, _syncOf.lookup(&o), Relations::SW, ta, to});
+                    for (uint32_t to : _events[evt].threads) {
+                        addEdge({a.id, evt, Relations::SW, ta, to});
                     }
                 }
             }
@@ -812,6 +820,10 @@ std::optional<int64_t> MemoryModel::getInitValue(SyncKind kind, uint32_t loc) co
     if (!evt)
         return std::nullopt;
 
+    uint32_t iEvt = getEventOf(evt);
+    if (iEvt == ~0u)
+        return std::nullopt;
+
     const MemoryEvent &ie = _events[_syncOf.lookup(evt)];
     if (ie.threads.size() != 1)
         return std::nullopt;
@@ -831,4 +843,9 @@ std::optional<int64_t> MemoryModel::getInitValue(SyncKind kind, uint32_t loc) co
     if (auto *c = llvm::dyn_cast<llvm::ConstantInt>(cb->getArgOperand(v->index)))
         return c->getSExtValue();
     return std::nullopt;
+}
+
+uint32_t MemoryModel::getEventOf(const SyncEvent *s) const {
+    auto it = _syncOf.find(s);
+    return it == _syncOf.end() ? ~0u : it->second;
 }

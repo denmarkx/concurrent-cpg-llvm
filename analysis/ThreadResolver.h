@@ -44,7 +44,7 @@ namespace llvm {
         }
 
         static ThreadKey getTombstoneKey() {
-            return ThreadKey{ ~0u, ~0u, ~0u };
+            return ThreadKey{ ~0u-1, ~0u-1, ~0u-1 };
         }
 
         static unsigned getHashValue(const ThreadKey &k) {
