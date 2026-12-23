@@ -64,6 +64,7 @@ public:
     std::vector<SpawnInfo> onceCalls;
     std::vector<SpawnInfo> callbacks;
     llvm::SmallSetVector<const llvm::Function*, 8> escaped;
+    std::vector<uint32_t> unknownCalls;
 
     const llvm::SparseBitVector<> &getHandleOf(const llvm::CallBase &cs) const;
 

@@ -47,6 +47,7 @@ enum class Role : uint8_t {
     OBJECT,
     MUTEX,
     VALUE,
+    RETVAL_OUT,
     COUNT,
 };
 

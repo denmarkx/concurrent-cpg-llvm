@@ -512,7 +512,7 @@ std::optional<AtomicFlag> MemoryModel::matchAtomicFlag(uint32_t l) {
         return flag;
 
     for (uint32_t r : rIt->second) {
-        std::optional<GuardEdge> guard = guardsOnEqual(r, flag.value);
+        std::optional<GuardEdge> guard = guardsOnEqual(r, flag.value, *initV);
         if (!guard)
             continue;
 
@@ -783,7 +783,7 @@ bool MemoryModel::mustHappenBeforeEvent(uint32_t eventA, uint32_t eventB) const 
  * It is assumed that r is a load with rdMust(r) greater than acq on the lattice
  * ..or an acq fence lies on the path from some guarding edge..
 */
-std::optional<GuardEdge> MemoryModel::guardsOnEqual(uint32_t r, int64_t v1) const {
+std::optional<GuardEdge> MemoryModel::guardsOnEqual(uint32_t r, int64_t v1, int64_t v0) const {
     const llvm::Instruction *ri = _p.getInstructions()[_events[r].instr];
 
     for (const llvm::User *u : ri->users()) {
@@ -800,13 +800,20 @@ std::optional<GuardEdge> MemoryModel::guardsOnEqual(uint32_t r, int64_t v1) cons
                 continue;
             }
 
+            // flag may only hold v0 or v1
             auto *c = llvm::dyn_cast<llvm::ConstantInt>(cmp->getOperand(1));
-            if (!c || Util::stripFlagCasts(cmp->getOperand(0)) != ri || c->getSExtValue() != v1)
+            if (!c || Util::stripFlagCasts(cmp->getOperand(0)) != ri)
+                continue;
+
+            int64_t k = c->getSExtValue();
+            if (k != v1 && k != v0)
                 continue;
 
             bool eq = cmp->getPredicate() == llvm::ICmpInst::ICMP_EQ;
             if (!eq && cmp->getPredicate() != llvm::ICmpInst::ICMP_NE)
                 continue;
+            if (k != v1)
+                eq = !eq;
 
             for (const llvm::User *bu : cmp->users())
                 if (auto *br = llvm::dyn_cast<llvm::BranchInst>(bu); br && br->isConditional())

@@ -25,7 +25,7 @@ int main() {
     llvm::LLVMContext ctx;
     llvm::SMDiagnostic error;
     
-    std::unique_ptr<llvm::Module> module = llvm::parseIRFile("files/cxx_lambda.ll", error, ctx);
+    std::unique_ptr<llvm::Module> module = llvm::parseIRFile("files/rust_test.ll", error, ctx);
 
     if (!module) {
         error.print("", llvm::errs());
@@ -40,7 +40,7 @@ int main() {
     // PM.add(new ControlFlowGraph(*nodeMgr, *subgraphMgr));
     PM.run(*module);
 
-    OperationIndex index("profiles/cxx");
+    OperationIndex index("profiles/rust");
 
     inlineAtomicHelpers(*module, index);
 

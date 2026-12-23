@@ -11,10 +11,15 @@
 #include "llvm/IR/IntrinsicInst.h"
 
 static llvm::SparseBitVector<> resolveArg(const PointsToAnalysis &pta, const llvm::CallBase &cb, ArgRef r) {
-    if (r.index >= cb.arg_size())
+    bool ret = r.index == ArgRef::kRet;
+    if (!ret && r.index >= cb.arg_size())
         return {};
 
-    const llvm::SparseBitVector<> &p = pta.ptsOf(cb.getArgOperand(r.index));
+    const llvm::Value *v = ret ?
+        static_cast<const llvm::Value*>(&cb) :
+        cb.getArgOperand(r.index);
+
+    const llvm::SparseBitVector<> &p = pta.ptsOf(v);
     if (!r.deref)
         return p;
 

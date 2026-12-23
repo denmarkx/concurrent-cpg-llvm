@@ -169,7 +169,11 @@ static llvm::StringRef getSymbolName(const llvm::Function &f) {
 }
 
 const Operation* OperationIndex::lookup(const llvm::Function &f) const {
-    return match(f).row;
+    auto x = match(f).row;
+    if (x != nullptr) {
+        llvm::errs() << x->symbol << "\n";
+    }
+    return x;
 }
 
 /*

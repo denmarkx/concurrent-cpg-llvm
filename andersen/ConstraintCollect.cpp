@@ -2,6 +2,7 @@
 #include "Constraint.h"
 #include "NodeFactory.h"
 #include "NodeMapUtil.h"
+#include "program/OperationSummary.h"
 
 #include "llvm/Analysis/ValueTracking.h"
 #include "llvm/IR/Constants.h"
@@ -10,6 +11,7 @@
 #include "llvm/IR/Instructions.h"
 #include "llvm/IR/Module.h"
 #include "llvm/IR/PatternMatch.h"
+#include <optional>
 
 using namespace llvm;
 
@@ -19,6 +21,7 @@ using namespace llvm;
 
 void Andersen::collectConstraints(const Module &M) {
   _layout = &M.getDataLayout();
+  computeUserCode(M);
 
   // First, the universal ptr points to universal obj, and the universal obj
   // points to itself
@@ -460,6 +463,22 @@ void Andersen::collectConstraintsForInstruction(const Instruction *inst) {
     // We use pattern matching to look for a matching ptrtoint
     Value *op = inst->getOperand(0);
 
+    // Try to follow the integer back
+    {
+      IntOrigin origin;
+      DenseSet<const llvm::Value*> seen;
+
+      intOrigin(op, origin, seen);
+      if (!origin.unknown) {
+        for (const Value *p : origin.ptrs) {
+          NodeIndex srcIndex = nodeFactory.getValueNodeFor(p);
+          if (srcIndex != AndersNodeFactory::InvalidIndex)
+            constraints.emplace_back(AndersConstraint::COPY, dstIndex, srcIndex);
+        }
+        break;
+      }
+    }
+
     // Pointer copy: Y = inttoptr (ptrtoint X)
     Value *srcValue = nullptr;
     if (PatternMatch::match(
@@ -484,12 +503,18 @@ void Andersen::collectConstraintsForInstruction(const Instruction *inst) {
     }
 
     // Otherwise, we really don't know what dst points to
-    constraints.emplace_back(AndersConstraint::COPY, dstIndex,
-                             nodeFactory.getUniversalPtrNode());
+    if (!isInterior(inst->getFunction()))
+      constraints.emplace_back(AndersConstraint::COPY, dstIndex,
+                               nodeFactory.getUniversalPtrNode());
 
     break;
   }
-  case Instruction::PtrToInt: {                         // the address escapes
+  case Instruction::PtrToInt: {
+    // the address escapes only if the int can reach code whose inttoptr
+    // ..cannot be traced back to the origin.
+    DenseSet<const llvm::Value*> seen;
+    if (isInterior(inst->getFunction()) || !intMayEscape(inst, seen))
+      break;
     NodeIndex srcIndex = nodeFactory.getValueNodeFor(inst->getOperand(0));
     assert(srcIndex != AndersNodeFactory::InvalidIndex &&
            "Failed to find ptrtoint src node");
@@ -694,6 +719,16 @@ void Andersen::addConstraintForCallee(const CallBase *cs, const Function *callee
   if (addConstraintForPrimitive(cs, callee) && callee->isDeclaration())
     return;
 
+  // allocators also get special treatment here directly.
+  if (!callee->isDeclaration() && _primitives && _primitives->isAllocator(*callee)) {
+    if (typeContainsPointer(cs->getType())) {
+      NodeIndex ret = nodeFactory.getValueNodeFor(cs);
+      if (ret != AndersNodeFactory::InvalidIndex)
+        constraints.emplace_back(AndersConstraint::ADDR_OF, ret, nodeFactory.createObjectNode(cs));
+    }
+    return;
+  }
+
   if (callee->isDeclaration() || callee->isIntrinsic()) { // External library call
     // Handle libraries separately
     if (addConstraintForExternalLibrary(cs, callee))
@@ -706,6 +741,17 @@ void Andersen::addConstraintForCallee(const CallBase *cs, const Function *callee
 }
 
 void Andersen::addConstraintForUnknownCall(const CallBase *cs) {
+  if (isInterior(cs->getFunction()))
+    return;
+
+  // a pure func doesnt have anything to model.
+  if (const Function *f = cs->getCalledFunction(); f && f->isDeclaration()) {
+    bool isPure = _primitives && _primitives->isPure(*f) & !typeContainsPointer(cs->getType());
+    if (isPure || cs->doesNotReturn() || f->doesNotReturn())
+      return;
+  }
+  unknownCalls.insert(cs);
+
   NodeIndex univIndex = nodeFactory.getUniversalPtrNode();
   for (const Use &arg : cs->args()) {
     if (!typeContainsPointer(arg->getType()))
@@ -771,4 +817,196 @@ void Andersen::addArgumentConstraintForCall(const CallBase *cs, const Function *
       addConstraint(AndersConstraint::COPY, vaIndex, aIndex);
     }
   }
+}
+
+llvm::SmallVector<const llvm::Function*, 2> Andersen::getNamedClosureRoutines(const llvm::Function &callee) const {
+  llvm::SmallVector<const Function*, 2> out;
+  if (!_primitives)
+    return out;
+
+  const Operation *p = _primitives->lookup(callee);
+  const std::optional<ArgRef> &e = p ? (*p)[Role::ENTRY] : std::nullopt;
+  if (!e || !e->closure)
+    return out;
+
+  Match m = _primitives->match(callee);
+  ClosureRule rule = _primitives->getClosureRule(_primitives->getLanguage(callee));
+  if (m.generic.empty() || rule == ClosureRule::NONE)
+    return out;
+
+  std::string want = rule == ClosureRule::EXACT ? m.generic : m.generic + "::operator()";
+  for (const Function &g : *callee.getParent()) {
+    if (!g.isDeclaration() && _primitives->getSymbolKey(g).key == want)
+      out.push_back(&g);
+  }
+
+  return out;
+}
+
+void Andersen::computeUserCode(const Module &M) {
+  _hasRows = _primitives != nullptr;
+  if (!_hasRows)
+    return;
+
+  // function in operations.yaml stands in the for body
+  auto standsIn = [&](const Function *f) {
+    const Operation *p = _primitives->lookup(*f);
+    return p && !p->fromWrapper;
+  };
+
+  SmallVector<const Function *, 32> work;
+  auto add = [&](const Function *f) {
+    if (f && !f->isDeclaration() && !standsIn(f) && _userCode.insert(f).second)
+      work.push_back(f);
+  };
+
+  if (const Function *main = M.getFunction("main"))
+    add(main);
+  else
+    for (const Function &f : M)
+      if (!f.isDeclaration() && !f.hasLocalLinkage())
+        add(&f);
+
+  // the body of the closure itself is considered "user code"
+  for (const Function &f : M)
+    for (const User *u : f.users())
+      if (const auto *cb = dyn_cast<CallBase>(u); cb && cb->getCalledFunction() == &f)
+        for (const Function *r : getNamedClosureRoutines(f))
+          add(r);
+
+  // transitive solver of what the user code has
+  DenseSet<const Value *> seenConst;
+  std::function<void(const Value *)> visit = [&](const Value *v) {
+    if (const auto *f = dyn_cast<Function>(v)) {
+      add(f);
+      return;
+    }
+    if (!isa<Constant>(v) || !seenConst.insert(v).second)
+      return;
+    if (const auto *gv = dyn_cast<GlobalVariable>(v)) {
+      if (gv->hasInitializer())
+        visit(gv->getInitializer());
+      return;
+    }
+    for (const Use &op : cast<Constant>(v)->operands())
+      visit(op.get());
+  };
+  while (!work.empty()) {
+    const Function *f = work.pop_back_val();
+    for (const Instruction &i : instructions(*f))
+      for (const Use &op : i.operands())
+        visit(op.get());
+  }
+}
+
+void Andersen::intOrigin(const Value *v, IntOrigin &out, DenseSet<const Value *> &seen) const {
+  if (out.unknown || !seen.insert(v).second)
+    return;
+
+  // at some point..we sort of just have to accept that this is too large to continue walking
+  // but it's important to set unknown to true for soundness
+  if (seen.size() > 256) {
+    out.unknown = true;
+    return;
+  }
+
+  if (isa<ConstantInt>(v) || isa<UndefValue>(v) || isa<ConstantPointerNull>(v))
+    return;
+
+  if (const auto *ce = dyn_cast<ConstantExpr>(v)) {
+    if (ce->getOpcode() == Instruction::PtrToInt) {
+      out.ptrs.insert(ce->getOperand(0));
+      return;
+    }
+    for (const Use &u : ce->operands())
+      intOrigin(u.get(), out, seen);
+    return;
+  }
+
+  if (const auto *p2i = dyn_cast<PtrToIntInst>(v)) {
+    out.ptrs.insert(p2i->getOperand(0));
+    return;
+  }
+
+  if (const auto *bo = dyn_cast<BinaryOperator>(v)) {
+    intOrigin(bo->getOperand(0), out, seen);
+    intOrigin(bo->getOperand(1), out, seen);
+    return;
+  }
+
+  if (isa<ZExtInst>(v) || isa<SExtInst>(v) || isa<TruncInst>(v) || isa<FreezeInst>(v)) {
+    intOrigin(cast<Instruction>(v)->getOperand(0), out, seen);
+    return;
+  }
+
+  if (const auto *phi = dyn_cast<PHINode>(v)) {
+    for (const Value *in : phi->incoming_values())
+      intOrigin(in, out, seen);
+    return;
+  }
+
+  if (const auto *sel = dyn_cast<SelectInst>(v)) {
+    intOrigin(sel->getTrueValue(), out, seen);
+    intOrigin(sel->getFalseValue(), out, seen);
+    return;
+  }
+
+  if (const auto *arg = dyn_cast<Argument>(v)) {
+    const Function *f = arg->getParent();
+    if (f->hasAddressTaken() || !f->hasLocalLinkage()) {
+      out.unknown = true;
+      return;
+    }
+    for (const User *u : f->users()) {
+      const auto *cb = dyn_cast<CallBase>(u);
+      if (!cb || cb->getCalledFunction() != f || arg->getArgNo() >= cb->arg_size()) {
+        out.unknown = true;
+        return;
+      }
+      intOrigin(cb->getArgOperand(arg->getArgNo()), out, seen);
+    }
+    return;
+  }
+  out.unknown = true;
+}
+
+/*
+ * Determines whether an int made by ptrtoint can reach some place not followed by origin flow
+*/
+bool Andersen::intMayEscape(const Value *v, DenseSet<const Value *> &seen) const {
+  if (!seen.insert(v).second)
+    return false;
+
+  if (seen.size() > 256)
+    return true;
+
+  for (const User *u : v->users()) {
+    if (isa<ICmpInst>(u) || isa<IntToPtrInst>(u) || isa<SwitchInst>(u))
+      continue;
+
+    if (isa<BinaryOperator>(u) || isa<CastInst>(u) || isa<PHINode>(u) || isa<SelectInst>(u) ||
+        isa<FreezeInst>(u)) {
+      if (intMayEscape(u, seen))
+        return true;
+      continue;
+    }
+
+    if (const auto *cb = dyn_cast<CallBase>(u)) {
+      const Function *f = cb->getCalledFunction();
+      if (f && f->isIntrinsic() && f->getIntrinsicID() == Intrinsic::assume)
+        continue;
+      if (f && !f->isDeclaration() && !f->hasAddressTaken() && f->hasLocalLinkage()) {
+        bool esc = false;
+        for (unsigned i = 0; i < cb->arg_size() && !esc; i++)
+          if (cb->getArgOperand(i) == v)
+            esc = i >= f->arg_size() || intMayEscape(f->getArg(i), seen);
+        if (esc)
+          return true;
+        continue;
+      }
+    }
+    return true;
+  }
+
+  return false;
 }

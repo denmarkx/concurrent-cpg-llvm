@@ -73,6 +73,10 @@ void PointsToAnalysis::run() {
     }
 
     escaped = _andersen->escapedFuncs;
+
+    for (const llvm::CallBase *cs : _andersen->unknownCalls)
+        if (uint32_t id = _program.getInstrId(cs); id != ~0u)
+            unknownCalls.push_back(id);
 }
 
 const llvm::SparseBitVector<>& PointsToAnalysis::translate(NodeIndex rep) const {

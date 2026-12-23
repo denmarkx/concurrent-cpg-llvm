@@ -8,6 +8,7 @@
 #include "llvm/ADT/DenseMap.h"
 #include "llvm/ADT/DenseSet.h"
 #include "llvm/ADT/STLFunctionalExtras.h"
+#include "llvm/IR/GlobalValue.h"
 #include "llvm/IR/Instructions.h"
 #include "llvm/IR/Module.h"
 
@@ -697,7 +698,7 @@ void Andersen::flushNewConstraints() {
 }
 
 void Andersen::bindEscapedFunction(const Function *f) {
-  if (f->isDeclaration() || !escapedFuncs.insert(f))
+  if (f->isDeclaration() || isInterior(f) || !escapedFuncs.insert(f))
     return;
 
   NodeIndex univIndex = nodeFactory.getUniversalPtrNode();
@@ -745,6 +746,22 @@ void Andersen::copyMemcpyContents(unsigned idx, NodeIndex v, bool isSource) {
       continue;
 
     NodeIndex sBase = nodeFactory.getRawFieldBase(src), dBase = nodeFactory.getRawFieldBase(dst);
+    if (isReadOnlyObject(dst))
+      continue;
+
+    // a constant src copied into a universal has every field flow out and the src keeps fields
+    if (fieldless(dst) && !fieldless(src) && isReadOnlyObject(src)) {
+      SmallVector<uint64_t, 8> offsets(nodeFactory.getFieldOffsets(sBase));
+      offsets.push_back(0);
+
+      for (uint64_t k : offsets) {
+        constraints.emplace_back(AndersConstraint::COPY, dst, fieldObjectAt(sBase, int64_t(k), 0));
+      }
+
+      _memcpyPairs[sBase].push_back({0, dst, std::nullopt});
+      continue;
+    }
+
     if (fieldless(src) || fieldless(dst)) {
       if (!fieldless(src)) strideOne(sBase);
       if (!fieldless(dst)) strideOne(dBase);
@@ -941,6 +958,8 @@ void Andersen::solveConstraints() {
           }
 
           for (auto const &src : stores) {
+            if (isReadOnlyObject(v))
+              break;
             NodeIndex srcNode = nodeFactory.getMergeTarget(src.dst);
             if (constraintGraph.insertCopyEdge(srcNode, vRep))
               propagate(srcNode, vRep);
@@ -950,14 +969,39 @@ void Andersen::solveConstraints() {
 
           for (auto const &gep : geps) {
             unsigned stride = gep.stride;
-            if (stride == 0 && gep.offset != 0 && gepLeavesObject(v, gep.offset))
+            if (stride == 0 && gep.offset != 0 && gepLeavesObject(v, gep.offset)) {
+              if (!isReadOnlyObject(v))
+                continue;
               stride = unsigned(std::llabs(gep.offset));
-            NodeIndex fieldObj = fieldObjectAt(v, gep.offset, stride);
+            }
+
+            if (stride == 0 && isReadOnlyObject(v) && int64_t(nodeFactory.getFieldOffset(v)) + gep.offset < 0)
+              continue;
+
             NodeIndex gepDst = nodeFactory.getMergeTarget(gep.dst);
             AndersPtsSet &dstPts = ptsGraph[gepDst];
-            if (dstPts.insert(fieldObj)) {
-              deltaPts[gepDst].insert(fieldObj);
-              state.nextWorkList->enqueue(gepDst);
+
+            // a variable idx could potentially into constant memory..
+            // the sound solution here is to point to each of the fields..
+            llvm::SmallVector<NodeIndex, 8> tgts;
+            if (stride != 0 && isReadOnlyObject(v)) {
+              NodeIndex base = nodeFactory.getRawFieldBase(v);
+              tgts.push_back(base);
+
+              for (uint64_t k : nodeFactory.getFieldOffsets(base))
+                tgts.push_back(fieldObjectAt(base, int64_t(k), 0));
+            } else if (isReadOnlyObject(v)) {
+              tgts.push_back(fieldObjectAt(nodeFactory.getRawFieldBase(v),
+                int64_t(nodeFactory.getFieldOffset(v)) + gep.offset, 0));
+            } else {
+              tgts.push_back(fieldObjectAt(v, gep.offset, stride));
+            }
+
+            for (NodeIndex fieldObj : tgts) {
+              if (dstPts.insert(fieldObj)) {
+                deltaPts[gepDst].insert(fieldObj);
+                state.nextWorkList->enqueue(gepDst);
+              }
             }
             if (gepDst != gep.dst)
               updateMap[gep.dst] = gepDst;
@@ -1032,4 +1076,13 @@ void Andersen::solveConstraints() {
   }
 
   _solver = nullptr;
+}
+
+
+bool Andersen::isReadOnlyObject(NodeIndex obj) const {
+  if (obj == nodeFactory.getUniversalObjNode() || obj == nodeFactory.getNullObjectNode())
+    return false;
+  const GlobalVariable *gv = dyn_cast_or_null<GlobalVariable>(
+    nodeFactory.getValueForNode(nodeFactory.getRawFieldBase(obj)));
+  return gv && gv->isConstant();
 }

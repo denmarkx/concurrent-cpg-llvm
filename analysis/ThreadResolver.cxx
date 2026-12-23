@@ -88,6 +88,7 @@ void ThreadResolver::discover() {
         work.pop_front();
 
         llvm::BitVector runs = _callGraph.closure(_threads[tId].entries);
+        llvm::errs() << _pta.spawns.size() << "\n";
 
         for (uint32_t k=0; k < _pta.spawns.size(); k++) {
             const SpawnInfo &sp = _pta.spawns[k];
@@ -200,7 +201,8 @@ void ThreadResolver::makeSingleton() {
         for (const Thread &t : _threads) {
             total = total + getCountInThread(id, t);
         }
-        obj.singleton = total == Count::One;
+
+        obj.singleton = getSiteCount(id, 0) == Count::One;
     }
 }
 
@@ -464,3 +466,29 @@ uint32_t ThreadResolver::getOnceFlag(uint32_t instr, llvm::ArrayRef<SyncEvent> e
 
     return flag;
 }
+
+/*
+ * How many times some instr runs over all threads..
+*/
+Count ThreadResolver::getSiteCount(uint32_t id, unsigned int depth) const {
+    Count total = Count::Zero;
+    for (const Thread &t : _threads)
+        total + getCountInThread(id, t);
+
+    uint32_t f = _p.getFunctionByInstrId(id);
+    bool runs = llvm::any_of(_threads, [&](const Thread &t) {
+        return t.exec[f] != Count::Zero;
+    });
+
+    if (runs || depth > 8)
+        return runs ? total : Count::W;
+
+    for (const CallEdge &e : _callGraph.edgesInto(f))
+        total = total + getSiteCount(e.site, depth + 1);
+
+    if (_callGraph.isRecursive(f))
+        total = total == Count::Zero ? Count::Zero : Count::W;
+
+    return total;
+}
+

@@ -285,26 +285,34 @@ bool Andersen::addConstraintForPrimitive(const CallBase *cs, const Function *f) 
       spawnSites.push_back(site);
 
       if (const std::optional<ArgRef> &e = (*p)[Role::ENTRY]) {
-        NodeIndex entry = argumentNode(cs, {e->index, e->deref});
-        if (entry != AndersNodeFactory::InvalidIndex)
-          addDeferredCall(entry, {DeferredCall::Spawn, cs, idx});
+        // rust closures are bound by type name as far as i'm aware.
+        bool named = false;
+        for (const Function *g : getNamedClosureRoutines(*f)) {
+          bindSpawnRoutine(idx, g);
+          named = true;
+        }
 
-        // prelimary work for rust closures
-        DemangledKey k = _primitives->getSymbolKey(*f);
-        if (e->closure && !k.generic.empty()) {
-          ClosureRule rule = _primitives->getClosureRule(_primitives->getLanguageOfSymbol(*f));
-          if (rule != ClosureRule::NONE) {
-            std::string want = rule == ClosureRule::EXACT ? k.generic : k.generic + "::operator()";
-            for (const Function &g : *f->getParent()) {
-              if (!g.isDeclaration() && _primitives->getSymbolKey(g).key == want)
-                bindSpawnRoutine(idx, &g);
-            }
-          }
+        if (!named) {
+          NodeIndex entry = argumentNode(cs, {e->index, e->deref});
+          if (entry != AndersNodeFactory::InvalidIndex)
+            addDeferredCall(entry, {DeferredCall::Spawn, cs, idx});
         }
       }
 
       return true;
       break;
+    }
+    // some joins can receive a routine's return (ie: second arg of pthread_join)
+    case Event::THREAD_JOIN: {
+      if (const std::optional<ArgRef> &v = (*p)[Role::RETVAL_OUT]) {
+        NodeIndex out = argumentNode(cs, {v->index, v->deref});
+        if (out != AndersNodeFactory::InvalidIndex) {
+          _joinRetvals.push_back(out);
+          for (NodeIndex ret : _routineRets)
+            addConstraint(AndersConstraint::STORE, out, ret);
+        }
+      }
+      return true;
     }
     default:
       return true;
@@ -327,7 +335,8 @@ void Andersen::bindSpawnRoutine(unsigned idx, const Function *routine) {
   NodeIndex retIdx = nodeFactory.getReturnNodeFor(routine);
   if (retIdx != AndersNodeFactory::InvalidIndex) {
     _routineRets.push_back(retIdx);
-    // TODO: join idx in join retvals should have a copy constraint to retidx.
+    for (NodeIndex out : _joinRetvals)
+      addConstraint(AndersConstraint::STORE, out, retIdx);
   }
 }
 

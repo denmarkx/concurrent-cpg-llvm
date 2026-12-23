@@ -101,6 +101,7 @@ public:
     llvm::SmallVector<uint32_t, 2> getJoinedAt(uint32_t join) const;
 
     uint32_t getOnceFlag(uint32_t instr, llvm::ArrayRef<SyncEvent> events) const;
+    Count getSiteCount(uint32_t id, unsigned int depth) const;
 
 private:
     void discoverMainThread();

@@ -144,7 +144,7 @@ private:
     std::vector<uint32_t> getAtomicLocations() const;
 
     std::optional<AtomicFlag> matchAtomicFlag(uint32_t l);
-    std::optional<GuardEdge> guardsOnEqual(uint32_t r, int64_t v) const;
+    std::optional<GuardEdge> guardsOnEqual(uint32_t r, int64_t v, int64_t v0) const;
 
     uint32_t getEventOf(const SyncEvent*) const;
 

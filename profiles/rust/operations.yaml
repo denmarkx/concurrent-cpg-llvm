@@ -12,3 +12,6 @@
 - symbol: <std::thread::join_handle::JoinHandle>::join
   event: 2
   handle_in: 0
+- symbol: std::rt::lang_start
+  event: 16
+  entry: 0
