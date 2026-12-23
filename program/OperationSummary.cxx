@@ -74,8 +74,19 @@ void OperationIndex::loadOperations(std::filesystem::path path) {
             auto role = role_from_str(key);
             assert(role != std::nullopt);
 
-            uint8_t idx = it->second.as<uint8_t>();
-            ArgRef argRef{idx, std::nullopt};
+            // Allow for an index or a map for args
+            const YAML::Node &v = it->second;
+            ArgRef argRef{v.IsMap() ? v["arg"].as<uint8_t>() : v.as<uint8_t>(), std::nullopt};
+            if (v.IsMap()) {
+                if (v["deref"])
+                    argRef.deref = v["deref"].as<uint32_t>();
+                if (v["closure"])
+                    argRef.closure = v["closure"].as<bool>();
+                if (v["rest"])
+                    argRef.rest = v["rest"].as<bool>();
+                if (v["param"])
+                    argRef.closure = v["param"].as<uint8_t>();
+            }
 
             summary.roles[size_t(*role)] = argRef;
         }
@@ -172,6 +183,7 @@ Language OperationIndex::getLanguageOfSymbol(const llvm::Function &f) const {
 DemangledKey OperationIndex::getSymbolKey(const llvm::Function &f) const {
     DemangledKey key = OperationKey::computeKey(f.getName());
     OperationKey::rewrite(_profile->rewrites, key.key);
+    OperationKey::rewrite(_profile->rewrites, key.generic);
     return key;
 }
 

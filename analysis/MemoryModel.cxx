@@ -644,10 +644,41 @@ bool MemoryModel::dominatesInThread(uint32_t t, uint32_t f, uint32_t instrA, uin
 
 llvm::SparseBitVector<> MemoryModel::reachableFrom(uint32_t t, uint32_t s) const {
     auto [it, fresh] = _reachCache.try_emplace({t, s});
-    if (fresh)
-        forICFGSuccessors(_p, _tr, _tr.getAllThreads()[t], s, [&](uint32_t n) {
-            it->second |= bfs(_p, _tr, _tr.getAllThreads()[t], n, nullptr);
+    if (!fresh)
+        return it->second;
+
+    const Thread &th = _tr.getAllThreads()[t];
+    llvm::SparseBitVector<> out;
+    llvm::SparseBitVector<> seenT;
+    llvm::SparseBitVector<> seenIn;
+    llvm::SmallVector<std::pair<uint32_t, bool>, 64> work;
+
+    auto successors = [&](uint32_t i, bool up) {
+        _p.forEachSuccessor(i, [&](uint32_t n) {
+            work.push_back({n, up});
         });
+
+        for (const CallEdge &e : _tr.getCallGraph().edgesAt(i))
+            if (!e.viaPrimitive && th.exec[e.callee] != Count::Zero)
+                work.push_back({_p.getFunctions()[e.callee].startInstr, false});
+
+        if (up && llvm::isa<llvm::ReturnInst>(_p.getInstructions()[i])) {
+            for (uint32_t k : getCallerContinuations(_p, _tr, th, _p.getFunctionByInstrId(i)))
+                work.push_back({k, true});
+        }
+    };
+
+    successors(s, true);
+    while (!work.empty()) {
+        auto [i, t] = work.pop_back_val();
+        llvm::SparseBitVector<> &seen = t ? seenT : seenIn;
+        if (seen.test(i))
+            continue;
+        seen.set(i);
+        out.set(i);
+        successors(i, t);
+    }
+    it->second = out;
     return it->second;
 }
 

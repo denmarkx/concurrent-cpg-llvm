@@ -48,6 +48,31 @@ namespace OperationKey {
     }
 
     /*
+     * Get's the first argument of a func template's arg list
+     * ex: std::thread::thread<main::$0, void> -> main::$_0.
+    */
+    inline std::string getFirstTemplateArg(llvm::StringRef name, size_t ctxLen, llvm::StringRef base) {
+        size_t open = name.find((base + "<").str(), ctxLen);
+        if (open == llvm::StringRef::npos)
+            return "";
+        open += base.size();
+
+        int depth = 0;
+        for (size_t i=open+1; i < name.size(); i++) {
+            char c = name[i];
+
+            if (c == '<' || c == '(' || c == '[')
+                depth++;
+            else if ((c == '>' || c == ')' || c == ']') && depth > 0)
+                depth--;
+            else if ((c == ',' || c == '>') && depth == 0)
+                return stripTemplate(name.slice(open + 1, i).trim());
+        }
+
+        return "";
+    }
+
+    /*
      * 
     */
     inline std::optional<DemangledKey> getItaniumKey(llvm::StringRef mangled) {
@@ -68,7 +93,7 @@ namespace OperationKey {
         std::string name = take(itanium.getFunctionName(nullptr, nullptr));
 
         std::string ctxKey = stripTemplate(ctx);
-        DemangledKey k{ctxKey.empty() ? base : ctxKey + "::" + base, {}};
+        DemangledKey k{ctxKey.empty() ? base : ctxKey + "::" + base, getFirstTemplateArg(name, ctx.size(), base)};
         return k;
     }
 
