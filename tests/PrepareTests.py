@@ -1,6 +1,6 @@
 import pathlib, subprocess
 
-for file in pathlib.Path("c").rglob("*.c"):
+def clang(file):
     proc = subprocess.Popen([
         "clang-21",
         "-S",
@@ -23,6 +23,12 @@ for file in pathlib.Path("c").rglob("*.c"):
         f"{file.parent}/{file.stem}.ll",
     ])
     proc.wait();
+
+for file in pathlib.Path("c").rglob("*.c"):
+    clang(file)
+
+for file in pathlib.Path("cxx").rglob("*.cxx"):
+    clang(file)
 
 for file in pathlib.Path("rust").rglob("*.rs"):
     proc = subprocess.Popen([

@@ -1,8 +1,11 @@
 - symbol: std::thread::thread
   event: thread_spawn
   handle_out: 0
-  entry: 1
-  data: 1 # TODO ???
+  entry: {
+    arg: 1,
+    closure: true
+  }
+  data: 1
 - symbol: std::thread::join
   event: thread_join
   handle_in: 0

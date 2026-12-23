@@ -79,6 +79,13 @@ foreach(src ${C_FILES})
     set_tests_properties(${src} PROPERTIES LABELS "posix")
 endforeach()
 
+file(GLOB CXX_FILES CONFIGURE_DEPENDS tests/cxx/*.ll)
+foreach(src ${CXX_FILES})
+    get_filename_component(FILE_NAME ${src} NAME)
+    add_test(NAME ${src} COMMAND CProfileTest "${FILE_NAME}" "cxx")
+    set_tests_properties(${src} PROPERTIES LABELS "cxx")
+endforeach()
+
 file(GLOB RS_FILES CONFIGURE_DEPENDS tests/rust/*.ll)
 foreach(src ${RS_FILES})
     get_filename_component(FILE_NAME ${src} NAME)
