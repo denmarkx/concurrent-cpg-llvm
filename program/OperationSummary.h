@@ -36,6 +36,7 @@ enum class Event : uint8_t {
     BARRIER_WAIT,
     ONCE,
     CALLS,
+    OPAQUE,
     COUNT,
 };
 

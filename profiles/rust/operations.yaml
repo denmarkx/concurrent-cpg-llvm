@@ -12,6 +12,19 @@
 - symbol: <std::thread::join_handle::JoinHandle>::join
   event: 2
   handle_in: 0
+- symbol: <std::sync::poison::mutex::Mutex>::lock
+  event: 3
+  object: 1
+- symbol: <std::sync::poison::mutex::MutexGuard as core::ops::drop::Drop>::drop
+  event: 4
+  object: {
+    arg: 0,
+    deref: 0 # MutexGuard { l: &Mutex, }
+  }
 - symbol: std::rt::lang_start
   event: 16
   entry: 0
+- symbol: "<alloc::sync::Arc*"
+  event: 17
+- symbol: "<alloc::sync::Weak*"
+  event: 17

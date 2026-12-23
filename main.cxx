@@ -25,7 +25,7 @@ int main() {
     llvm::LLVMContext ctx;
     llvm::SMDiagnostic error;
     
-    std::unique_ptr<llvm::Module> module = llvm::parseIRFile("files/rust_test.ll", error, ctx);
+    std::unique_ptr<llvm::Module> module = llvm::parseIRFile("files/rust_mutex.ll", error, ctx);
 
     if (!module) {
         error.print("", llvm::errs());
