@@ -829,12 +829,14 @@ llvm::SmallVector<const llvm::Function*, 2> Andersen::getNamedClosureRoutines(co
   if (!e || !e->closure)
     return out;
 
-  Match m = _primitives->match(callee);
+  std::string generic = p->fromWrapper ?
+    p->generic :
+    _primitives->match(callee).generic;
   ClosureRule rule = _primitives->getClosureRule(_primitives->getLanguage(callee));
-  if (m.generic.empty() || rule == ClosureRule::NONE)
+  if (generic.empty() || rule == ClosureRule::NONE)
     return out;
 
-  std::string want = rule == ClosureRule::EXACT ? m.generic : m.generic + "::operator()";
+  std::string want = rule == ClosureRule::EXACT ? generic : generic + "::operator()";
   for (const Function &g : *callee.getParent()) {
     if (!g.isDeclaration() && _primitives->getSymbolKey(g).key == want)
       out.push_back(&g);

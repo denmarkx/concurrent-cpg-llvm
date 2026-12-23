@@ -89,6 +89,7 @@ struct Operation {
     bool fromWrapper = false;
     bool nonZeroSuccess = false;
     bool recursive = false;
+    std::string generic;
 
     const std::optional<ArgRef> &operator[](Role r) const {
         return roles[size_t(r)];
@@ -169,6 +170,7 @@ private:
             .Case("object", Role::OBJECT)
             .Case("mutex", Role::MUTEX)
             .Case("value", Role::VALUE)
+            .Case("retval_out", Role::RETVAL_OUT)
             .Default(std::nullopt);
     }
 
@@ -224,6 +226,11 @@ inline bool promoteWrappers(OperationIndex &index, const ProgramAnalysis &_p) {
                 continue;
 
             Operation x = *index.lookup(*inner->getCalledFunction());
+
+            // wrapper's own type args arent on the wrapped call's..
+            if (!x.fromWrapper)
+                x.generic = index.match(*inner->getCalledFunction()).generic;
+
             bool valid = true;
             for (std::optional<ArgRef> &r : x.roles) {
                 if (r)

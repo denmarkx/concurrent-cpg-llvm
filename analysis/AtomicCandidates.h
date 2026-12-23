@@ -33,6 +33,35 @@ struct Region {
     bool secondIsWrite;
 };
 
+/*
+ * Determines whether a call to f may-sw.
+*/
+inline bool checkCallMaySync(const ProgramAnalysis &p, const std::vector<SyncEvent>& events,
+    const llvm::Function *f, unsigned int depth, llvm::SmallPtrSetImpl<const llvm::Function*> &seen) {
+
+    if (!f)
+        return true;
+    if (f->isIntrinsic() || f->doesNotAccessMemory())
+        return false;
+    if (f->isDeclaration() || depth == 0)
+        return true;
+    if (!seen.insert(f).second)
+        return false;
+
+    const FunctionInfo &fi = p.getFunctions()[p.getFuncId(f)];
+    for (uint32_t i=fi.startInstr; i < fi.endInstr; i++) {
+        if (!getEventsAt(events, i).empty())
+            return true;
+        if (auto *cb = llvm::dyn_cast<llvm::CallBase>(p.getInstructions()[i])) {
+            if (!llvm::isa<llvm::IntrinsicInst>(cb) &&
+                checkCallMaySync(p, events, cb->getCalledFunction(), depth-1, seen))
+                return true;
+        }
+    }
+
+    return false;
+}
+
 inline bool noSyncBetween(const ProgramAnalysis &p, const std::vector<SyncEvent>& events, uint32_t a, uint32_t b) {
     llvm::SparseBitVector<> seen;
     std::deque<uint32_t> q;
@@ -51,9 +80,15 @@ inline bool noSyncBetween(const ProgramAnalysis &p, const std::vector<SyncEvent>
         if (!seen.test_and_set(i))
             continue;
 
-        const llvm::Instruction *instr = p.getInstructions()[i];
-        if (llvm::isa<llvm::CallBase>(instr) && !llvm::isa<llvm::IntrinsicInst>(instr) || !getEventsAt(events, i).empty())
+        if (!getEventsAt(events, i).empty())
             continue;
+
+        const llvm::Instruction *instr = p.getInstructions()[i];
+        if (auto *cb = llvm::dyn_cast<llvm::CallBase>(instr); cb && !llvm::isa<llvm::IntrinsicInst>(cb)) {
+            llvm::SmallPtrSet<const llvm::Function*, 8> work;
+            if (checkCallMaySync(p, events, cb->getCalledFunction(), 4, work))
+                continue;
+        }
 
         p.forEachSuccessor(i, [&](uint32_t n) {
             q.push_back(n);

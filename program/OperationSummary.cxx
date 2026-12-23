@@ -296,6 +296,14 @@ Match OperationIndex::match(const llvm::Function &f) const {
                 break;
             }
 
+    // Row's entry is a closure..those may carry the closure's type
+    // as a template arg (ie: spawn<F>)..
+    if (m.row && !m.row->fromWrapper && key.generic.empty()) {
+        const std::optional<ArgRef> &e = (*m.row)[Role::ENTRY];
+        if (e && e->closure)
+            m.row = nullptr;
+    }
+
     return m;
 }
 

@@ -86,6 +86,16 @@ namespace OperationKey {
         return "";
     }
 
+    inline std::string stripABITag(std::string s) {
+        for (size_t at = s.find("[abi:"); at != std::string::npos; at = s.find("[abi:", at)) {
+            size_t end = s.find("]", at);
+            if (end == std::string::npos)
+                break;
+            s.erase(at, end - at + 1);
+        }
+        return s;
+    }
+
     /*
      * 
     */
@@ -102,9 +112,9 @@ namespace OperationKey {
             return r;
         };
 
-        std::string ctx = take(itanium.getFunctionDeclContextName(nullptr, nullptr));
-        std::string base = take(itanium.getFunctionBaseName(nullptr, nullptr));
-        std::string name = take(itanium.getFunctionName(nullptr, nullptr));
+        std::string ctx = stripABITag(take(itanium.getFunctionDeclContextName(nullptr, nullptr)));
+        std::string base = stripABITag(take(itanium.getFunctionBaseName(nullptr, nullptr)));
+        std::string name = stripABITag(take(itanium.getFunctionName(nullptr, nullptr)));
 
         std::string ctxKey = stripTemplate(ctx);
         DemangledKey k{ctxKey.empty() ? base : ctxKey + "::" + base, getFirstTemplateArg(name, ctx.size(), base)};

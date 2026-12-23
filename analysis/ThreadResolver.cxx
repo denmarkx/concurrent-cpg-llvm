@@ -473,7 +473,7 @@ uint32_t ThreadResolver::getOnceFlag(uint32_t instr, llvm::ArrayRef<SyncEvent> e
 Count ThreadResolver::getSiteCount(uint32_t id, unsigned int depth) const {
     Count total = Count::Zero;
     for (const Thread &t : _threads)
-        total + getCountInThread(id, t);
+        total = total + getCountInThread(id, t);
 
     uint32_t f = _p.getFunctionByInstrId(id);
     bool runs = llvm::any_of(_threads, [&](const Thread &t) {

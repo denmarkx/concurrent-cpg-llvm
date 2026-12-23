@@ -20,7 +20,7 @@ llvm::BitVector computeSharedObjects(const ProgramAnalysis &p,
     for (uint32_t o = 0; o < pta.objs.size(); o++) {
         ObjectKind k = pta.objs[o].kind;
         if (k == ObjectKind::GLOBAL) {
-            if (auto *g = llvm::dyn_cast_or_null<llvm::GlobalVariable>(pta.objs[0].site);
+            if (auto *g = llvm::dyn_cast_or_null<llvm::GlobalVariable>(pta.objs[o].site);
                 g && g->isThreadLocal())
                 continue;
         }

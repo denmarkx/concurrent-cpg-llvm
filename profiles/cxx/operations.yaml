@@ -9,6 +9,9 @@
 - symbol: std::thread::join
   event: thread_join
   handle_in: 0
+- symbol: std::mutex::lock
+  event: lock
+  object: 0
 - symbol: std::mutex::unlock
   event: unlock
   object: 0
