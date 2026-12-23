@@ -248,9 +248,8 @@ bool Andersen::addConstraintForPrimitive(const CallBase *cs, const Function *f) 
   if (!p)
     return false;
 
-  // TODO: wrapper promo
-  const Operation *v = _primitives->lookup(*cs->getFunction());
-  if (v && v->fromWrapper) return true;
+  if (_primitives->lookup(*cs->getFunction()))
+    return true;
 
   switch(p->event) {
     case Event::THREAD_SPAWN:

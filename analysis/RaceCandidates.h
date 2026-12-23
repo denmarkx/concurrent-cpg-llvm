@@ -46,6 +46,8 @@ inline std::vector<RaceCandidate> findRaces(const ProgramAnalysis &p, const Poin
     llvm::DenseSet<std::pair<uint32_t, uint32_t>> seen;
 
     for (const auto &[obj, idx] : acc.getByObject()) {
+        if (pta.objs[obj].kind == ObjectKind::UNIVERSAL)
+            continue;
         for (size_t i=0; i < idx.size(); i++) {
             for (size_t j=i; j < idx.size(); j++) {
                 const Access &a = acc[idx[i]];
