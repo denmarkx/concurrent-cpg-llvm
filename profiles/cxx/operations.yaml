@@ -1,15 +1,15 @@
 - symbol: std::thread::thread
-  event: 1
+  event: thread_spawn
   handle_out: 0
   entry: 1
   data: 1 # TODO ???
 - symbol: std::thread::join
-  event: 2
+  event: thread_join
   handle_in: 0
 - symbol: std::mutex::unlock
-  event: 4
+  event: unlock
   object: 0
 - symbol: std::mutex::try_lock
-  event: 5
+  event: try_lock
   object: 0
   success: nonzero

@@ -16,8 +16,6 @@
 #include <unordered_set>
 #include <yaml-cpp/yaml.h>
 
-// TODO: i think its a bit misleading to call this an event here
-// even though it technically (will be) one..at this point is just a primitive type.
 enum class Event : uint8_t {
     NONE,
     THREAD_SPAWN,
@@ -171,6 +169,28 @@ private:
             .Case("object", Role::OBJECT)
             .Case("mutex", Role::MUTEX)
             .Case("value", Role::VALUE)
+            .Default(std::nullopt);
+    }
+
+    inline std::optional<Event> event_from_str(llvm::StringRef str) {
+        return llvm::StringSwitch<std::optional<Event>>(str.lower())
+            .Case("thread_spawn", Event::THREAD_SPAWN)
+            .Case("thread_join", Event::THREAD_JOIN)
+            .Case("lock", Event::MUTEX_LOCK)
+            .Case("unlock", Event::MUTEX_UNLOCK)
+            .Case("try_lock", Event::MUTEX_TRY_LOCK)
+            .Case("cond_wait", Event::COND_WAIT)
+            .Case("cond_signal", Event::COND_SIGNAL)
+            .Case("rd_lock", Event::RWLOCK_RDLOCK)
+            .Case("wr_lock", Event::RWLOCK_WRLOCK)
+            .Case("sem_init", Event::SEM_INIT)
+            .Case("sem_wait", Event::SEM_WAIT)
+            .Case("sem_post", Event::SEM_POST)
+            .Case("barrier_init", Event::BARRIER_INIT)
+            .Case("barrier_wait", Event::BARRIER_WAIT)
+            .Case("once", Event::ONCE)
+            .Case("calls", Event::CALLS)
+            .Case("opaque", Event::OPAQUE)
             .Default(std::nullopt);
     }
 

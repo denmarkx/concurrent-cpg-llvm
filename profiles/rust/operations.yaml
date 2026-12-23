@@ -1,5 +1,5 @@
 - symbol: std::thread::functions::spawn
-  event: 1
+  event: thread_spawn
   handle_out: 0
   entry: {
     arg: 1,
@@ -10,21 +10,32 @@
     rest: true
   }
 - symbol: <std::thread::join_handle::JoinHandle>::join
-  event: 2
+  event: thread_join
   handle_in: 0
 - symbol: <std::sync::poison::mutex::Mutex>::lock
-  event: 3
+  event: lock
   object: 1
 - symbol: <std::sync::poison::mutex::MutexGuard as core::ops::drop::Drop>::drop
-  event: 4
+  event: unlock
   object: {
     arg: 0,
     deref: 0 # MutexGuard { l: &Mutex, }
   }
+- symbol: <std::sync::once::Once>::call_once
+  event: once
+  object: 0
+  entry: {
+    arg: 1,
+    closure: true
+  }
+  data: {
+    arg: 1,
+    rest: true
+  }
 - symbol: std::rt::lang_start
-  event: 16
+  event: calls
   entry: 0
 - symbol: "<alloc::sync::Arc*"
-  event: 17
+  event: opaque
 - symbol: "<alloc::sync::Weak*"
-  event: 17
+  event: opaque

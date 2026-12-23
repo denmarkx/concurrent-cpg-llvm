@@ -112,12 +112,14 @@ void OperationIndex::loadOperations(std::filesystem::path path) {
             continue;
         }
 
-        unsigned int evtId = x["event"].as<unsigned int>();
-
         std::string symbol = x["symbol"].as<std::string>();
-        Event evt = static_cast<Event>(evtId);
+        std::string event = x["event"].as<std::string>();
+        std::optional<Event> evt = event_from_str(event);
 
-        Operation summary{symbol, evt};
+        if (!evt)
+            continue;
+
+        Operation summary{symbol, *evt};
         bool valid = true;
 
         for (auto it = x.begin(); it != x.end() && valid; it++) {

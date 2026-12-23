@@ -1,54 +1,54 @@
 - symbol: pthread_create
-  event: 1
+  event: thread_spawn
   handle_out: 0
   entry: 2
   data: 3
 - symbol: pthread_join
-  event: 2
+  event: thread_join
   handle_in: 0
 - symbol: pthread_mutex_lock
-  event: 3
+  event: lock
   object: 0
 - symbol: pthread_mutex_unlock
-  event: 4
+  event: unlock
   object: 0
 - symbol: pthread_mutex_trylock
-  event: 5
+  event: try_lock
   object: 0
 - symbol: pthread_cond_wait
-  event: 6
+  event: cond_wait
   object: 0
   mutex: 1
 - symbol: pthread_cond_signal
-  event: 7
+  event: cond_signal
   object: 0
 - symbol: pthread_rwlock_rdlock
-  event: 8
+  event: rd_lock
   object: 0
 - symbol: pthread_rwlock_wrlock
-  event: 9
+  event: wr_lock
   object: 0
 - symbol: pthread_rwlock_unlock
-  event: 4
+  event: unlock
   object: 0
 - symbol: sem_init
-  event: 10
+  event: sem_init
   object: 0
   value: 2
 - symbol: sem_wait
-  event: 11
+  event: sem_wait
   object: 0
 - symbol: sem_post
-  event: 12
+  event: sem_post
   object: 0
 - symbol: pthread_barrier_init
-  event: 13
+  event: barrier_init
   object: 0
   value: 2
 - symbol: pthread_barrier_wait
-  event: 14
+  event: barrier_wait
   object: 0 
 - symbol: pthread_once
-  event: 15
+  event: once
   object: 0
   entry: 1
