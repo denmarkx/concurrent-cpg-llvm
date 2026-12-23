@@ -3,6 +3,7 @@
 #include "analysis/SyncModel.h"
 #include "analysis/ThreadResolver.h"
 #include "andersen/PointsToAnalysis.h"
+#include "program/OperationSummary.h"
 #include "program/ProgramAnalysis.h"
 #include "llvm/ADT/MapVector.h"
 #include "llvm/ADT/SparseBitVector.h"
@@ -57,7 +58,7 @@ private:
 class Lockset {
 public:
     Lockset(const ProgramAnalysis &P, const PointsToAnalysis &PTA, const ThreadResolver &TR,
-        const std::vector<SyncEvent> &events);
+        const std::vector<SyncEvent> &events, const OperationIndex &S);
 
     void run();
 
@@ -77,6 +78,7 @@ private:
     const PointsToAnalysis &_pta;
     const ThreadResolver &_tr;
     const std::vector<SyncEvent> &_events;
+    const OperationIndex &_s;
 
     Accesses _acc;
     std::vector<LockSummary> _summaries;

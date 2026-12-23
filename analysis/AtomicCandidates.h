@@ -12,6 +12,7 @@
 #include "llvm/ADT/SparseBitVector.h"
 #include "llvm/IR/InstrTypes.h"
 #include "llvm/IR/Instructions.h"
+#include "llvm/IR/IntrinsicInst.h"
 
 #include <cstdint>
 #include <deque>
@@ -49,7 +50,8 @@ inline bool noSyncBetween(const ProgramAnalysis &p, const std::vector<SyncEvent>
         if (!seen.test_and_set(i))
             continue;
 
-        if (llvm::isa<llvm::CallBase>(p.getInstructions()[i]) || !getEventsAt(events, i).empty())
+        const llvm::Instruction *instr = p.getInstructions()[i];
+        if (llvm::isa<llvm::CallBase>(instr) && !llvm::isa<llvm::IntrinsicInst>(instr) || !getEventsAt(events, i).empty())
             continue;
 
         p.forEachSuccessor(i, [&](uint32_t n) {

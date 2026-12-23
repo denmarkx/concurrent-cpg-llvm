@@ -135,11 +135,11 @@ uint32_t MemoryModel::add(MemoryEvent e) {
     if (e.instr != ~0u && _firstInstrAt[e.instr] == ~0u)
         _firstInstrAt[e.instr] = e.id;
 
-    if (e.kind == EventKind::WRITE)
+    if (e.kind == EventKind::WRITE || e.kind == EventKind::RMW)
         for (uint32_t l : e.locations)
             _writers[l].push_back(e.id);
     
-    if (e.kind == EventKind::READ)
+    if (e.kind == EventKind::READ || e.kind == EventKind::RMW)
         for (uint32_t l : e.locations)
             _readers[l].push_back(e.id);
 

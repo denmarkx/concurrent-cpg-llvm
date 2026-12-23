@@ -2,6 +2,7 @@
 #include "analysis/MemoryModel.h"
 #include "analysis/SyncModel.h"
 #include "program/CallGraph.h"
+#include "program/OperationSummary.h"
 #include "program/ProgramAnalysis.h"
 #include "llvm/ADT/DenseSet.h"
 #include "llvm/ADT/SparseBitVector.h"
@@ -11,6 +12,7 @@
 #include "llvm/IR/Instruction.h"
 #include "llvm/IR/Instructions.h"
 #include "llvm/IR/PatternMatch.h"
+#include "llvm/IR/Use.h"
 #include <deque>
 
 void Accesses::add(Access access, const PointsToAnalysis &pta) {
@@ -39,11 +41,12 @@ const Access& Accesses::operator[](uint32_t k) const {
 }
 
 Lockset::Lockset(const ProgramAnalysis &P, const PointsToAnalysis &PTA, const ThreadResolver &TR,
-    const std::vector<SyncEvent> &events) :
+    const std::vector<SyncEvent> &events, const OperationIndex &S) :
     _p(P),
     _pta(PTA),
     _tr(TR),
     _events(events),
+    _s(S),
     _summaries(P.getFunctions().size()),
     _entryState(P.getFunctions().size()),
     _blockIn(P.getNumBlocks())
@@ -152,7 +155,18 @@ void Lockset::stateTransfer(uint32_t instrId, LockState& must, LockState &may) c
                 mt.s |= sumForF.heldAtExit;
                 my.s.intersectWithComplement(sumForF.released);
                 my.s |= sumForF.mayAcquire;
-            } // TODO: ignoring would be an under approx.
+            } else if (!_s.lookup(*f) && !_s.isPure(*f)) {
+                // handles non-described externals
+                auto *cb = llvm::cast<llvm::CallBase>(_p.getInstructions()[instrId]);
+                for (const llvm::Use &a : cb->args()) {
+                    if (a->getType()->isPointerTy()) {
+                        for (uint32_t l : _pta.ptsOf(a)) {
+                            mt.s.reset(l);
+                            mt.s.reset(l | sharedBit);
+                        }
+                    }
+                }
+            }
 
             if (first) {
                 must = mt;

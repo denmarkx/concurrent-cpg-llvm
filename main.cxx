@@ -60,7 +60,7 @@ int main() {
     MHParallel mhp(analysis, _pts, res, syncEvents);
     mhp.run();
 
-    Lockset ls(analysis, _pts, res, syncEvents);
+    Lockset ls(analysis, _pts, res, syncEvents, index);
     ls.run();
 
     MemoryModel memory(analysis, _pts, res, index, syncEvents);

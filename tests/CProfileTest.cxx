@@ -33,7 +33,7 @@ int main(int argc, char **argv) {
     MHParallel mhp(p, pta, t, syncEvents);
     mhp.run();
 
-    Lockset ls(p, pta, t, syncEvents);
+    Lockset ls(p, pta, t, syncEvents, index);
     ls.run();
 
     auto races = findRaces(p, pta, ls.getAccesses(), mm, mhp);

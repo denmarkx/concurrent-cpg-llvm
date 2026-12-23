@@ -109,7 +109,7 @@ std::vector<SyncEvent> buildSyncEvents(const ProgramAnalysis &p, const PointsToA
                 SyncEvent e1{i, SyncKind::UNLOCK, p, mutex};
                 e1.step = 0;
 
-                SyncEvent e2{i, SyncKind::COND_WAIT, p, mutex};
+                SyncEvent e2{i, SyncKind::COND_WAIT, p, cond};
                 e2.step = 1;
 
                 SyncEvent e3{i, SyncKind::LOCK, p, mutex};

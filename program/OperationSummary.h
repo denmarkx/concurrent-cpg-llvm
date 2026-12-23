@@ -101,6 +101,7 @@ struct Profile {
     std::vector<std::pair<std::string, std::string>> rewrites;
     std::vector<std::string> inlines;
     std::unordered_set<std::string> allocators;
+    std::unordered_set<std::string> pure;
 };
 
 class OperationIndex {
@@ -113,6 +114,7 @@ public:
 
     bool isInlineHelper(const llvm::Function &f) const;
     bool isAllocator(const llvm::Function &f) const;
+    bool isPure(const llvm::Function &f) const;
     bool promoteWrappers(const ProgramAnalysis &_p);
 
     const llvm::CallBase* findSinglePrimitive(const llvm::Function &f) const;

@@ -33,6 +33,9 @@ void OperationIndex::loadProfile(std::filesystem::path path) {
     for (const YAML::Node &node : data["allocators"])
         p.allocators.insert(node.as<std::string>());
 
+    for (const YAML::Node &node : data["pure"])
+        p.pure.insert(node.as<std::string>());
+
     for (const YAML::Node &n : data["rewrites"]) {
         std::string from = n["from"].as<std::string>();
         std::string to = n["to"].as<std::string>();
@@ -68,9 +71,6 @@ void OperationIndex::loadOperations(std::filesystem::path path) {
 
             uint8_t idx = it->second.as<uint8_t>();
             ArgRef argRef{idx, std::nullopt};
-
-            if (*role == Role::VALUE)
-                argRef.constant = it->second.as<int64_t>();
 
             summary.roles[size_t(*role)] = argRef;
         }
@@ -189,4 +189,9 @@ bool OperationIndex::isAllocator(const llvm::Function &f) const {
 
 ClosureRule OperationIndex::getClosureRule(Language l) const {
     return _profile->closure;
+}
+
+bool OperationIndex::isPure(const llvm::Function &f) const {
+    return f.isIntrinsic() || _profile->pure.contains(f.getName().str()) ||
+        _profile->pure.contains(getSymbolKey(f).key);
 }

@@ -59,6 +59,18 @@ void MayRelations::buildSW() {
 
     pairs(SyncKind::UNLOCK, {SyncKind::LOCK, SyncKind::RDLOCK, SyncKind::TRYLOCK});
     pairs(SyncKind::COND_SIGNAL, {SyncKind::COND_WAIT});
+    pairs(SyncKind::SEM_POST, {SyncKind::SEM_WAIT});
+    pairs(SyncKind::BARRIER_WAIT, {SyncKind::BARRIER_WAIT});
+
+    // oncecalls have a routine that may-sw with every other once call on the same flag.
+    for (const SyncEvent &o : _events) {
+        if (o.kind != SyncKind::ONCE)
+            continue;
+        for (const SyncEvent &x : _events) {
+            if (x.kind == SyncKind::ONCE && x.locations.intersects(o.locations) && isCrossThread(o.instr, x.instr))
+                _edges.push_back({o.instr, x.instr, MayRelation::MAY_SW});
+        }
+    }
 
     // Second, actual atomics.
     for (const Access &w : _accesses.all()) {
@@ -72,7 +84,7 @@ void MayRelations::buildSW() {
             if (!r.atomic || !r.isRead || !w.locations.intersects(r.locations))
                 continue;
 
-            if (!AtomicUtil::isAcquire(AtomicUtil::getOrderings(_p.getInstructions()[r.instr]).second))
+            if (!AtomicUtil::isAcquire(AtomicUtil::getOrderings(_p.getInstructions()[r.instr]).first))
                 continue;
 
             if (isCrossThread(w.instr, r.instr))
