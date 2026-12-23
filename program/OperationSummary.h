@@ -2,16 +2,19 @@
 
 #include "program/OperationKey.h"
 #include "program/ProgramAnalysis.h"
+#include "llvm/ADT/DenseMap.h"
 #include "llvm/ADT/StringMap.h"
 #include "llvm/IR/Function.h"
 #include "llvm/ADT/StringSwitch.h"
 #include "llvm/IR/InstrTypes.h"
+#include "llvm/Support/Regex.h"
 #include <array>
 #include <bitset>
 #include <optional>
 #include <string>
 #include <filesystem>
 #include <unordered_set>
+#include <yaml-cpp/yaml.h>
 
 // TODO: i think its a bit misleading to call this an event here
 // even though it technically (will be) one..at this point is just a primitive type.
@@ -67,6 +70,9 @@ enum class Language : uint8_t {
 };
 
 struct ArgRef {
+    static constexpr uint8_t kRet = 0xff;
+    static constexpr uint8_t kConst = 0xfe;
+
     uint8_t index;
     std::optional<uint32_t> deref;
     std::optional<int64_t> constant;
@@ -82,6 +88,7 @@ struct Operation {
     bool conditional = false;
     bool fromWrapper = false;
     bool nonZeroSuccess = false;
+    bool recursive = false;
 
     const std::optional<ArgRef> &operator[](Role r) const {
         return roles[size_t(r)];
@@ -102,7 +109,7 @@ struct EventInfo {
 };
 
 struct Profile {
-    Language lang;
+    Language lang = Language::UNKNOWN;
     ExceptionPolicy exceptions = ExceptionPolicy::UNWIND;
     ClosureRule closure = ClosureRule::NONE;
     std::vector<std::pair<std::string, std::string>> rewrites;
@@ -111,14 +118,24 @@ struct Profile {
     std::unordered_set<std::string> pure;
 };
 
+struct Match {
+    const Operation *row = nullptr;
+    std::string generic;
+};
+
 class OperationIndex {
 public:
     OperationIndex(const std::string&);
 
+    Match match(const llvm::Function&) const;
     const Operation *lookup(const llvm::Function&) const;
 
+    const Profile *getProfile(Language l) const;
     ClosureRule getClosureRule(Language l) const;
-    ExceptionPolicy getExceptionPolicy() const;
+    ExceptionPolicy getExceptionPolicy(const llvm::Function &f) const;
+    Language getLanguage(const llvm::Function &f) const;
+
+    void forget(const llvm::Function &f) const;
 
     bool isInlineHelper(const llvm::Function &f) const;
     bool isAllocator(const llvm::Function &f) const;
@@ -129,15 +146,18 @@ public:
     const bool remapParameters(const llvm::CallBase &inner, ArgRef &r);
 
     Language getLanguageOfSymbol(const llvm::Function &f) const;
-    DemangledKey getSymbolKey(const llvm::Function &f) const;
+    const DemangledKey& getSymbolKey(const llvm::Function &f) const;
     std::string getSymbolKey(llvm::StringRef symbol) const;
 
     void addOperation(std::string symbol, Operation op);
-    std::optional<Profile> _profile;
 
 private:
     void loadOperations(std::filesystem::path);
-    void loadProfile(std::filesystem::path);
+    Profile loadProfile(std::filesystem::path);
+
+    void rewrite(std::string &name) const;
+    std::optional<ArgRef> parseArg(const YAML::Node &v);
+    Language getLanguageOfUnit(const llvm::Function &f) const;
 
 private:
     inline std::optional<Role> role_from_str(llvm::StringRef str) {
@@ -154,6 +174,15 @@ private:
 
 private:
     llvm::StringMap<Operation> _operations;
+    std::vector<Operation> _prefixes;
+    std::vector<Profile> _profiles;
+    std::vector<std::pair<std::unique_ptr<llvm::Regex>, std::string>> _rewrites;
+    std::vector<std::string> _inlines;
+    std::unordered_set<std::string> _allocators;
+    std::unordered_set<std::string> _pures;
+
+    mutable std::unordered_map<const llvm::Function*, DemangledKey> _keys;
+    mutable llvm::DenseMap<const llvm::Function*, Language> _languages;
 };
 
 inline bool promoteWrappers(OperationIndex &index, const ProgramAnalysis &_p) {

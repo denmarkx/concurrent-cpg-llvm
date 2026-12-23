@@ -1,0 +1,14 @@
+- symbol: std::thread::functions::spawn
+  event: 1
+  handle_out: 0
+  entry: {
+    arg: 1,
+    closure: true
+  }
+  data: {
+    arg: 1,
+    rest: true
+  }
+- symbol: <std::thread::join_handle::JoinHandle>::join
+  event: 2
+  handle_in: 0

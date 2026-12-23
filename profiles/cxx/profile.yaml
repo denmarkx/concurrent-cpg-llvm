@@ -1,5 +1,6 @@
 language: cxx
 closure: call_operator
+exceptions: terminate
 rewrites:
   - {from: "std::__1::", to: "std::"}
 inlines: [

@@ -398,7 +398,7 @@ bool ThreadResolver::isFullJoin(const Thread &t, uint32_t join) const {
 
     // a normal path from spawn -> a return passes some join..this sort of includes exception paths
     // unless the policy shows that unwinding cannot reach the normal code again.
-    bool skipUnwind = _s.getExceptionPolicy() != ExceptionPolicy::UNWIND;
+    bool skipUnwind = _s.getExceptionPolicy(*siteInstr->getFunction()) != ExceptionPolicy::UNWIND;
     const llvm::BasicBlock *joinBlock = joinInstr->getParent();
 
     llvm::SmallPtrSet<const llvm::BasicBlock*, 32> seen;

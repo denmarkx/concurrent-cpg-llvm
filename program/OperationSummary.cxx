@@ -1,32 +1,54 @@
 #include "OperationSummary.h"
 #include "program/OperationKey.h"
 #include "llvm/ADT/StringRef.h"
+#include "llvm/BinaryFormat/Dwarf.h"
 #include "llvm/IR/Argument.h"
+#include "llvm/IR/DebugInfoMetadata.h"
 #include "llvm/IR/Function.h"
 #include "llvm/IR/InstIterator.h"
 #include "llvm/IR/InstrTypes.h"
 #include "llvm/ADT/StringExtras.h"
+#include "llvm/IR/Instruction.h"
 
 #include <optional>
-#include <yaml-cpp/yaml.h>
 
-OperationIndex::OperationIndex(const std::string& profile) {
-    std::filesystem::path path(profile);
-    loadProfile(path / "profile.yaml");
-    loadOperations(path / "operations.yaml");
+OperationIndex::OperationIndex(const std::string& profiles) {
+    llvm::SmallVector<llvm::StringRef, 4> dirs;
+    llvm::StringRef(profiles).split(dirs, ",", -1, false);
+
+    for (llvm::StringRef d : dirs) {
+        std::filesystem::path dir(d.trim().str());
+        Profile p = loadProfile(dir / "profile.yaml");
+        loadOperations(dir / "operations.yaml");
+
+        _inlines.insert(_inlines.end(), p.inlines.begin(), p.inlines.end());
+        _allocators.insert(p.allocators.begin(), p.allocators.end());
+        _pures.insert(p.pure.begin(), p.pure.end());
+        
+        for (const auto &[from, to] : p.rewrites) {
+            auto re = std::make_unique<llvm::Regex>(from);
+            std::string err;
+
+            if (!re->isValid(err))
+                continue;
+            
+            _rewrites.push_back({std::move(re), to});
+        }
+
+        _profiles.push_back(std::move(p));
+    }
+
+    llvm::sort(_prefixes, [](const Operation &a, const Operation &b) {
+        return a.symbol.size() > b.symbol.size();
+    });
 }
 
-void OperationIndex::loadProfile(std::filesystem::path path) {
+Profile OperationIndex::loadProfile(std::filesystem::path path) {
     YAML::Node data = YAML::LoadFile(path);
 
     std::string language = data["language"].as<std::string>();
-    std::string closure = "";
-    std::string exceptions = "";
-
-    if (data["closure"].IsDefined())
-        closure = data["closure"].as<std::string>();
-    if (data["exceptions"].IsDefined())
-        exceptions = data["exceptions"].as<std::string>();
+    std::string closure = data["closure"] ? data["closure"].as<std::string>() : "";
+    std::string exceptions = data["exceptions"] ? data["exceptions"].as<std::string>() : "";
 
     Profile p;
     p.lang = getLanguageFromStr(language);
@@ -48,49 +70,90 @@ void OperationIndex::loadProfile(std::filesystem::path path) {
         p.rewrites.push_back({from, to});
     }
 
-    _profile = p;
+    return p;
+}
+
+std::optional<ArgRef> OperationIndex::parseArg(const YAML::Node &v) {
+    if (v.IsScalar()) {
+        if (v.Scalar() == "ret")
+            return ArgRef{ArgRef::kRet, std::nullopt};
+        return ArgRef{v.as<uint8_t>(), std::nullopt};
+    }
+
+    if (!v.IsMap())
+        return std::nullopt;
+
+    if (v["const"]) {
+        ArgRef r{ArgRef::kConst, std::nullopt};
+        r.constant = v["const"].as<int64_t>();
+        return r;
+    }
+
+    if (!v["arg"])
+        return std::nullopt;
+
+    ArgRef r{v["arg"].as<uint8_t>(), std::nullopt};
+    if (v["deref"])
+        r.deref = v["deref"].as<uint32_t>();
+    if (v["closure"])
+        r.closure = v["closure"].as<bool>();
+    if (v["rest"])
+        r.rest = v["rest"].as<bool>();
+    if (v["param"])
+        r.closure = v["param"].as<uint8_t>();
+
+    return r;
 }
 
 void OperationIndex::loadOperations(std::filesystem::path path) {
     YAML::Node data = YAML::LoadFile(path);
     for (const auto &x : data) {
-        unsigned int event = x["event"].as<unsigned int>();
+        if (!x["symbol"] || !x["event"]) {
+            continue;
+        }
 
-        Operation summary{
-            x["symbol"].as<std::string>(),
-            static_cast<Event>(event),
-        };
+        unsigned int evtId = x["event"].as<unsigned int>();
 
-        // Symbol and event should always be the first two.
-        for (auto it = std::next(x.begin(), 2); it != x.end(); it++) {
+        std::string symbol = x["symbol"].as<std::string>();
+        Event evt = static_cast<Event>(evtId);
+
+        Operation summary{symbol, evt};
+        bool valid = true;
+
+        for (auto it = x.begin(); it != x.end() && valid; it++) {
             std::string key = it->first.as<std::string>();
+            if (key == "symbol" || key == "event")
+                continue;
 
             // ..it's possible that the key here is success:
             if (key == "success") {
-                std::string v = it->second.as<std::string>();
-                summary.nonZeroSuccess = (v == "nonzero");
+                summary.nonZeroSuccess = it->second.as<std::string>() == "nonzero";
                 continue;
             }
 
-            auto role = role_from_str(key);
-            assert(role != std::nullopt);
-
-            // Allow for an index or a map for args
-            const YAML::Node &v = it->second;
-            ArgRef argRef{v.IsMap() ? v["arg"].as<uint8_t>() : v.as<uint8_t>(), std::nullopt};
-            if (v.IsMap()) {
-                if (v["deref"])
-                    argRef.deref = v["deref"].as<uint32_t>();
-                if (v["closure"])
-                    argRef.closure = v["closure"].as<bool>();
-                if (v["rest"])
-                    argRef.rest = v["rest"].as<bool>();
-                if (v["param"])
-                    argRef.closure = v["param"].as<uint8_t>();
+            if (key == "recursive") {
+                summary.recursive = it->second.as<bool>();
+                continue;
             }
 
-            summary.roles[size_t(*role)] = argRef;
+            std::optional<Role> role = role_from_str(key);
+            std::optional<ArgRef> arg = role ? parseArg(it->second) : std::nullopt;
+            if (!arg) {
+                valid = false;
+                break;
+            }
+            summary.roles[size_t(*role)] = arg;
         }
+
+        if (!valid)
+            continue;
+
+        if (llvm::StringRef(symbol).ends_with("*")) {
+            summary.symbol = symbol.substr(0, symbol.size()-1);
+            _prefixes.push_back(summary);
+            continue;
+        }
+
         _operations[summary.symbol] = summary;
     }
 }
@@ -106,25 +169,7 @@ static llvm::StringRef getSymbolName(const llvm::Function &f) {
 }
 
 const Operation* OperationIndex::lookup(const llvm::Function &f) const {
-    // In-order, we'll have to check:
-    //  a. exact symbol
-    //  b. Itanium-demangled (TODO)
-    //  c. Rust summary key (TODO)
-    // im pretty sure we also have to account for __imp_ and
-    // i think 32-bit targets suffix with something.
-
-    llvm::StringRef symbol = getSymbolName(f);
-
-    // a. exact symbol
-    if (auto it = _operations.find(symbol); it != _operations.end())
-        return &it->second;
-
-    // b. language-specific demangle (TODO: only supports itanium rn)
-    if (auto it = _operations.find(getSymbolKey(symbol)); it != _operations.end()) {
-        return &it->second;
-    }
-
-    return nullptr;
+    return match(f).row;
 }
 
 /*
@@ -164,12 +209,14 @@ const bool OperationIndex::remapParameters(const llvm::CallBase &inner, ArgRef &
 }
 
 bool OperationIndex::isInlineHelper(const llvm::Function &f) const {
-    if (_profile->inlines.empty())
+    if (_inlines.empty())
         return false;
 
-    DemangledKey k = getSymbolKey(f);
-    return llvm::any_of(_profile->inlines, [&](const std::string &s) {
-        return k.key.starts_with(s);
+    llvm::StringRef key(getSymbolKey(f).key);
+    key.consume_front("<");
+
+    return llvm::any_of(_inlines, [&](const std::string &s) {
+        return key.starts_with(s);
     });
 }
 
@@ -178,56 +225,155 @@ void OperationIndex::addOperation(std::string symbol, Operation op) {
 }
 
 Language OperationIndex::getLanguageOfSymbol(const llvm::Function &f) const {
-    llvm::StringRef symbol = getSymbolName(f);
-    if (symbol.starts_with("_R"))
-        return Language::RUST;
-
-    // non-v0 rust is _ZN...17h<16 hex>E.
-    if (symbol.starts_with("_ZN") && symbol.ends_with("E") && symbol.size() > 22) {
-        // but since that's kinda like itanium, we check for the hex
-        llvm::StringRef h = symbol.drop_back(1).take_back(19);
-        if (h.starts_with("17h") && llvm::all_of(h.drop_front(3), [](char c) { return llvm::isHexDigit(c);}))
+    switch (OperationKey::getManglingType(getSymbolName(f))) {
+        case OperationKey::Mangling::RUST:
             return Language::RUST;
+        case OperationKey::Mangling::ITANIUM:
+            return Language::CXX;
+        case OperationKey::Mangling::NONE:
+            break;
     }
-
-    if (symbol.starts_with("_Z"))
-        return Language::CXX;
     return Language::C;
 }
 
-DemangledKey OperationIndex::getSymbolKey(const llvm::Function &f) const {
-    DemangledKey key = OperationKey::computeKey(getSymbolName(f));
-    OperationKey::rewrite(_profile->rewrites, key.key);
-    OperationKey::rewrite(_profile->rewrites, key.generic);
-    return key;
+const DemangledKey& OperationIndex::getSymbolKey(const llvm::Function &f) const {
+    auto [it, fresh] = _keys.try_emplace(&f);
+    if (fresh) {
+        it->second = OperationKey::computeKey(getSymbolName(f));
+        rewrite(it->second.key);
+        rewrite(it->second.generic);
+    }
+    return it->second;
 }
 
 std::string OperationIndex::getSymbolKey(llvm::StringRef symbol) const {
-    DemangledKey key = OperationKey::computeKey(symbol);
-    OperationKey::rewrite(_profile->rewrites, key.key);
-    return key.key;
+    std::string key = OperationKey::computeKey(symbol).key;
+    rewrite(key);
+    return key;
 }
 
 bool OperationIndex::isAllocator(const llvm::Function &f) const {
-    if (_profile->allocators.empty())
-        return false;
-
-    if (_profile->allocators.contains(getSymbolName(f).str()))
-        return true;
-
-    DemangledKey k = getSymbolKey(f);
-    return _profile->allocators.contains(k.key);
+    return _allocators.contains(getSymbolName(f).str()) ||
+        _allocators.contains(getSymbolKey(f).key);
 }
 
 ClosureRule OperationIndex::getClosureRule(Language l) const {
-    return _profile->closure;
+    const Profile *p = getProfile(l);
+    return p ? p->closure : ClosureRule::NONE;
 }
 
 bool OperationIndex::isPure(const llvm::Function &f) const {
-    return f.isIntrinsic() || _profile->pure.contains(getSymbolName(f).str()) ||
-        _profile->pure.contains(getSymbolKey(f).key);
+    return f.isIntrinsic() || 
+        _pures.contains(getSymbolName(f).str()) ||
+        _pures.contains(getSymbolKey(f).key);
 }
 
-ExceptionPolicy OperationIndex::getExceptionPolicy() const {
-    return _profile->exceptions;
+ExceptionPolicy OperationIndex::getExceptionPolicy(const llvm::Function &f) const {
+    const Profile *p = getProfile(getLanguage(f));
+    return p ? p->exceptions : ExceptionPolicy::UNWIND;
+}
+
+Match OperationIndex::match(const llvm::Function &f) const {
+    llvm::StringRef symbol = getSymbolName(f);
+    const DemangledKey &key = getSymbolKey(f);
+
+    Match m{nullptr, key.generic};
+
+    if (auto it = _operations.find(symbol); it != _operations.end())
+        m.row = &it->second;
+    else if (auto it = _operations.find(key.key); it != _operations.end())
+        m.row = &it->second;
+    else
+        for (const Operation &op : _prefixes)
+            if (symbol.starts_with(op.symbol) || llvm::StringRef(key.key).starts_with(op.symbol)) {
+                m.row = &op;
+                break;
+            }
+
+    return m;
+}
+
+const Profile *OperationIndex::getProfile(Language l) const {
+    for (const Profile &p : _profiles) {
+        if (p.lang == l)
+            return &p;
+    }
+    return nullptr;
+}
+
+void OperationIndex::forget(const llvm::Function &f) const {
+    _keys.erase(&f);
+    _languages.erase(&f);
+}
+
+void OperationIndex::rewrite(std::string &name) const {
+    for (const auto &[re, to] : _rewrites) {
+        if (name.empty())
+            return;
+
+        std::string out;
+        llvm::StringRef rest = name;
+        llvm::SmallVector<llvm::StringRef, 2> m;
+
+        while (!rest.empty() && re->match(rest, &m) && !m[0].empty()) {
+            size_t at = m[0].data() - rest.data();
+            out += rest.substr(0, at).str() + to;
+            rest = rest.drop_front(at + m[0].size());
+        }
+        name = out + rest.str();
+    }
+}
+
+Language OperationIndex::getLanguageOfUnit(const llvm::Function &f) const {
+    const llvm::DISubprogram *sp = f.getSubprogram();
+    const llvm::DICompileUnit *cu = sp ? sp->getUnit() : nullptr;
+    if (!cu)
+        return Language::UNKNOWN;
+
+    switch (cu->getSourceLanguage()) {
+        case llvm::dwarf::DW_LANG_Rust:
+            return Language::RUST;
+
+        case llvm::dwarf::DW_LANG_C_plus_plus:
+        case llvm::dwarf::DW_LANG_C_plus_plus_03:
+        case llvm::dwarf::DW_LANG_C_plus_plus_11:
+        case llvm::dwarf::DW_LANG_C_plus_plus_14:
+        case llvm::dwarf::DW_LANG_C_plus_plus_17:
+        case llvm::dwarf::DW_LANG_C_plus_plus_20:
+            return Language::CXX;
+
+        case llvm::dwarf::DW_LANG_C89:
+        case llvm::dwarf::DW_LANG_C99:
+        case llvm::dwarf::DW_LANG_C11:
+        case llvm::dwarf::DW_LANG_C17:
+        case llvm::dwarf::DW_LANG_C:
+            return Language::C;
+
+        default:
+            return Language::UNKNOWN;
+    }
+}
+
+Language OperationIndex::getLanguage(const llvm::Function &f) const {
+    if (auto it = _languages.find(&f); it != _languages.end())
+        return it->second;
+
+    Language l = getLanguageOfUnit(f);
+    if (l == Language::UNKNOWN)
+        l = getLanguageOfSymbol(f);
+
+    if (l == Language::C && !f.isDeclaration()) {
+        for (const llvm::Instruction &i : llvm::instructions(f)) {
+            if (auto *cb = llvm::dyn_cast<llvm::CallBase>(&i)) {
+                if (const llvm::Function *g = cb->getCalledFunction())
+                    if (OperationKey::getManglingType(getSymbolName(*g)) == OperationKey::Mangling::RUST) {
+                        l = Language::RUST;
+                        break;
+                    }
+            }
+        }
+    }
+
+    _languages[&f] = l;
+    return l;
 }

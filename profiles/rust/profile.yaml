@@ -1,0 +1,23 @@
+language: rust
+closure: exact
+exceptions: unwind
+allocators: [
+  "__rust_alloc",
+  "__rust_alloc_zero",
+  "__rust_realloc",
+  "alloc::boxed::box_new_uninit",
+  "alloc::alloc::exchange_malloc",
+  "__rustc::__rust_alloc",
+  "__rustc::__rust_alloc_zeroed",
+  "__rustc::__rust_alloc_realloc",
+]
+pure: [
+  "__rust_dealloc",
+  "__rust_alloc_error_handler",
+  "__rustc::__rust_dealloc",
+  "__rustc::__rust_alloc_error_handler",
+  "__rustc::__rust_no_alloc_shim_is_unstable_v2"
+]
+inlines: [
+  "core::sync::atomic"
+]
