@@ -331,14 +331,20 @@ void MemoryModel::buildSemaphoreEdges() {
         if (!valid || !post)
             continue;
 
-        const MemoryEvent &postE = _events[_syncOf.lookup(post)];
-        if (postE.threads.size() != 1)
+        // the post must happen once
+        uint32_t pe = getEventOf(post);
+        if (pe == ~0u || _events[pe].threads.size() != 1)
+            continue;
+
+        const Thread &pt = _tr.getAllThreads()[_events[pe].threads[0]];
+        if (pt.m != Count::One || _tr.getCountInThread(post->instr, pt) != Count::One)
             continue;
 
         for (const SyncEvent &w : _syncEvents) {
-            if (w.kind == SyncKind::SEM_WAIT && w.locations.test(l))
-                for (uint32_t tw : _events[_syncOf.lookup(&w)].threads)
-                    addEdge({_syncOf.lookup(post), _syncOf.lookup(&w), Relations::SW, ~0u, tw});
+            uint32_t ext = getEventOf(&w);
+            if (w.kind == SyncKind::SEM_WAIT && w.locations.test(l) && ext != ~0u)
+                for (uint32_t tw : _events[ext].threads)
+                    addEdge({pe, ext, Relations::SW, ~0u, tw});
         }
     }
 }
@@ -730,6 +736,13 @@ std::optional<HBState> MemoryModel::searchHB(uint32_t threadA, uint32_t eventA, 
 
             // c. check if the event that we entered the current thread happens before the source
             if (single == ~0u || !happensBefore(entered, e.from, t))
+                continue;
+
+            // the src must follow entry on every path (ie: disjoint branches for release may run without acq)
+            if (entered != eventA && entered != e.from && _events[entered].kind != EventKind::START
+                && _events[entered].instr != ~0u && _events[e.from].instr != ~0u &&
+                !dominatesInThread(t, _p.getFunctionByInstrId(_events[entered].instr),
+                    _events[entered].instr, _events[e.from].instr, 8))
                 continue;
 
             stack.push_back({single, e.to});
