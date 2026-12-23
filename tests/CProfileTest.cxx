@@ -2,6 +2,7 @@
 #include "analysis/AtomicCandidates.h"
 #include "analysis/Lockset.h"
 #include "analysis/RaceCandidates.h"
+#include "analysis/SharedObjects.h"
 #include "program/ProgramAnalysis.h"
 #include "program/OperationSummary.h"
 #include "andersen/PointsToAnalysis.h"
@@ -36,9 +37,11 @@ int main(int argc, char **argv) {
     Lockset ls(p, pta, t, syncEvents, index);
     ls.run();
 
-    auto races = findRaces(p, pta, ls.getAccesses(), mm, mhp);
+    llvm::BitVector sharedObjs = computeSharedObjects(p, pta, syncEvents);
+
+    auto races = findRaces(p, pta, ls.getAccesses(), mm, mhp, sharedObjs);
     
-    auto atomicity = findViolations(p, pta, ls.getAccesses(), mm, syncEvents, mhp);
+    auto atomicity = findViolations(p, pta, ls.getAccesses(), mm, syncEvents, mhp, sharedObjs);
 
     YAML::Node data = YAML::LoadFile("../tests/CResults.yaml");
     const auto &x = data[program_name];

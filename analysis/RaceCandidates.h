@@ -6,6 +6,7 @@
 #include "andersen/PointsToAnalysis.h"
 #include "program/ProgramAnalysis.h"
 #include "util/Debug.h"
+#include "llvm/ADT/BitVector.h"
 #include <algorithm>
 #include <cstdint>
 #include <utility>
@@ -41,13 +42,17 @@ inline bool overlaps(const PointsToAnalysis &pta, const Access &a, const Access 
     return false;
 }
 
-inline std::vector<RaceCandidate> findRaces(const ProgramAnalysis &p, const PointsToAnalysis &pta, const Accesses &acc, const MemoryModel &mm, const MHParallel &mhp) {
+inline std::vector<RaceCandidate> findRaces(const ProgramAnalysis &p, const PointsToAnalysis &pta, const Accesses &acc, const MemoryModel &mm, const MHParallel &mhp, const llvm::BitVector &shared) {
     std::vector<RaceCandidate> out;
     llvm::DenseSet<std::pair<uint32_t, uint32_t>> seen;
 
     for (const auto &[obj, idx] : acc.getByObject()) {
+        if (!shared.test(obj))
+            continue;
+
         if (pta.objs[obj].kind == ObjectKind::UNIVERSAL)
             continue;
+
         for (size_t i=0; i < idx.size(); i++) {
             for (size_t j=i; j < idx.size(); j++) {
                 const Access &a = acc[idx[i]];

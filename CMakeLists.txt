@@ -43,6 +43,7 @@ set(SOURCES
     analysis/Lockset.cxx
     analysis/MHParallel.cxx
     analysis/MemoryModelRelations.cxx
+    analysis/SharedObjects.cxx
 )
 
 add_library(CCPG_A STATIC ${SOURCES})

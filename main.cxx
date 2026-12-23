@@ -2,6 +2,7 @@
 #include "analysis/Lockset.h"
 #include "analysis/MemoryModel.h"
 #include "analysis/MemoryModelRelations.h"
+#include "analysis/SharedObjects.h"
 #include "analysis/SyncModel.h"
 #include "analysis/ThreadResolver.h"
 #include "analysis/RaceCandidates.h"
@@ -15,6 +16,7 @@
 #include "subgraph/ControlFlowGraph.h"
 #include "graph/base/NodeManager.h"
 #include "subgraph/SubgraphManager.h"
+#include "llvm/ADT/BitVector.h"
 #include "llvm/IR/LegacyPassManager.h"
 #include "llvm/IRReader/IRReader.h"
 #include "llvm/Support/SourceMgr.h"
@@ -66,9 +68,11 @@ int main() {
     MemoryModel memory(analysis, _pts, res, index, syncEvents);
     memory.run();
 
-    findRaces(analysis, _pts, ls.getAccesses(), memory, mhp);
+    llvm::BitVector sharedObjs = computeSharedObjects(analysis, _pts, syncEvents);
 
-    findViolations(analysis, _pts, ls.getAccesses(), memory, syncEvents, mhp);
+    findRaces(analysis, _pts, ls.getAccesses(), memory, mhp, sharedObjs);
+
+    findViolations(analysis, _pts, ls.getAccesses(), memory, syncEvents, mhp, sharedObjs);
 
     MayRelations mr(analysis, _pts, res, memory, syncEvents, ls.getAccesses());
     mr.run();

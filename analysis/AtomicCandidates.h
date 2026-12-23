@@ -7,6 +7,7 @@
 #include "analysis/MHParallel.h"
 #include "andersen/PointsToAnalysis.h"
 #include "program/ProgramAnalysis.h"
+#include "llvm/ADT/BitVector.h"
 #include "llvm/ADT/SmallPtrSet.h"
 #include "llvm/ADT/SmallVector.h"
 #include "llvm/ADT/SparseBitVector.h"
@@ -146,7 +147,7 @@ inline bool valid(bool w1, bool wx, bool w2) {
 }
 
 inline std::vector<AtomicCandidate> findViolations(const ProgramAnalysis &p, const PointsToAnalysis &pta, 
-    const Accesses &acc, const MemoryModel &mm, const std::vector<SyncEvent>& events, const MHParallel &mhp) { 
+    const Accesses &acc, const MemoryModel &mm, const std::vector<SyncEvent>& events, const MHParallel &mhp, const llvm::BitVector &shared) { 
 
     std::vector<AtomicCandidate> out;
 
@@ -160,6 +161,9 @@ inline std::vector<AtomicCandidate> findViolations(const ProgramAnalysis &p, con
             if (x.instr == r.second)
                 second = &x;
         }
+
+        if (!shared.test(pta.locs[r.location].objectId))
+            continue;
 
         for (const Access &x : acc.all()) {
             if (!x.locations.test(r.location))
