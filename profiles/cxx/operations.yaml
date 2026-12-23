@@ -16,3 +16,23 @@
   event: try_lock
   object: 0
   success: nonzero
+- symbol: std::condition_variable::wait
+  event: unlock
+  object: 0
+  mutex: {
+    arg: 1,
+    deref: 0
+  }
+- symbol: std::condition_variable::notify_one
+  event: cond_signal
+  object: 0
+- symbol: std::condition_variable::notify_all
+  event: cond_signal
+  object: 0
+- symbol: std::call_once
+  event: once
+  object: 0
+  entry: {
+    arg: 1,
+    closure: true
+  }

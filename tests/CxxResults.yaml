@@ -10,3 +10,21 @@ cxx_thread:
 cxx_trylock:
   races: 0
   atomicity: 0
+atomic_mono:
+  races: 1
+  atomicity: 0
+atomic_check:
+  races: 0
+  atomicity: 1
+struct_race:
+  races: 2
+  atomicity: 1
+guard_drop:
+  races: 2
+  atomicity: 1
+condvar:
+  races: 0
+  atomicity: 0
+once_call:
+  races: 0
+  atomicity: 0
