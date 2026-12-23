@@ -3,14 +3,16 @@
 #include "analysis/SyncModel.h"
 #include "llvm/ADT/STLExtras.h"
 #include "llvm/ADT/SmallVector.h"
+#include "andersen/PointsToAnalysis.h"
 #include "util/Debug.h"
 
 #include <algorithm>
 #include <initializer_list>
 
-MayRelations::MayRelations(const ProgramAnalysis &P, const ThreadResolver &TR, const MemoryModel &MM,
-    const std::vector<SyncEvent> &events, const Accesses &access):
+MayRelations::MayRelations(const ProgramAnalysis &P, const PointsToAnalysis &PTA, const ThreadResolver &TR,
+    const MemoryModel &MM, const std::vector<SyncEvent> &events, const Accesses &access):
     _p(P),
+    _pta(PTA),
     _tr(TR),
     _mm(MM),
     _events(events),
@@ -81,7 +83,7 @@ void MayRelations::buildSW() {
             continue;
 
         for (const Access &r : _accesses.all()) {
-            if (!r.atomic || !r.isRead || !w.locations.intersects(r.locations))
+            if (!r.atomic || !r.isRead || !checkBytes(w, r))
                 continue;
 
             if (!AtomicUtil::isAcquire(AtomicUtil::getOrderings(_p.getInstructions()[r.instr]).first))
@@ -103,7 +105,7 @@ void MayRelations::buildRF() {
             continue;
 
         for (const Access &w : _accesses.all()) {
-            if (!w.isWrite || !w.locations.intersects(r.locations))
+            if (!w.isWrite || !checkBytes(w, r))
                 continue;
             if (w.instr == r.instr && !isCrossThread(w.instr, r.instr))
                 continue;
@@ -139,7 +141,7 @@ void MayRelations::buildMO() {
                 const Access &a = *writes[i];
                 const Access &b = *writes[j];
 
-                if (!a.locations.intersects(b.locations))
+                if (!checkBytes(a, b))
                     continue;
 
                 if (i == j) {
@@ -174,5 +176,23 @@ bool MayRelations::isCrossThread(uint32_t x, uint32_t y) const {
 }
 
 bool MayRelations::reachesIn(uint32_t from, uint32_t to) const {
+    return false;
+}
+
+/*
+ * Returns T if its possible that a and b touch a common byte.
+*/
+bool MayRelations::checkBytes(const Access &a, const Access &b) {
+    for (uint32_t la : a.locations) {
+        for (uint32_t lb : b.locations) {
+            const PtsLoc &x = _pta.locs[la];
+            const PtsLoc &y = _pta.locs[lb];
+
+            if (x.objectId == y.objectId &&
+                x.offset < y.offset + b.size &&
+                y.offset < x.offset + a.size)
+                return true;
+        }
+    }
     return false;
 }

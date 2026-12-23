@@ -70,7 +70,7 @@ int main() {
 
     findViolations(analysis, _pts, ls.getAccesses(), memory, syncEvents, mhp);
 
-    MayRelations mr(analysis, res, memory, syncEvents, ls.getAccesses());
+    MayRelations mr(analysis, _pts, res, memory, syncEvents, ls.getAccesses());
     mr.run();
 
     // Neo4jBuilder builder = Neo4jBuilder("neo4j", "00000000");

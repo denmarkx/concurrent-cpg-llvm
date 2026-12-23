@@ -25,7 +25,7 @@ struct MayEdge {
 
 class MayRelations {
 public:
-    MayRelations(const ProgramAnalysis &P, const ThreadResolver &TR, const MemoryModel &MM,
+    MayRelations(const ProgramAnalysis &P, const PointsToAnalysis &PTA, const ThreadResolver &TR, const MemoryModel &MM,
         const std::vector<SyncEvent> &events, const Accesses &access);
 
     void run();
@@ -40,10 +40,12 @@ private:
 
     bool isCrossThread(uint32_t x, uint32_t y) const;
     bool reachesIn(uint32_t from, uint32_t to) const;
+    bool checkBytes(const Access &a, const Access &b);
 
 private:
     const ProgramAnalysis &_p;
     const ThreadResolver &_tr;
+    const PointsToAnalysis &_pta;
     const MemoryModel &_mm;
     const std::vector<SyncEvent> &_events;
     const Accesses &_accesses;
