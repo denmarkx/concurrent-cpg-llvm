@@ -51,6 +51,28 @@
 - symbol: <std::sync::poison::condvar::Condvar>::notify_all
   event: cond_signal
   object: 0
+# https://doc.rust-lang.org/std/sync/poison/struct.RwLock.html#method.read
+- symbol: <std::sync::poison::rwlock::RwLock>::read
+  event: rd_lock
+  object: 1
+# https://doc.rust-lang.org/std/sync/poison/struct.RwLock.html#method.write
+- symbol: <std::sync::poison::rwlock::RwLock>::write
+  event: wr_lock
+  object: 1
+# https://doc.rust-lang.org/std/sync/struct.RwLockReadGuard.html#impl-Drop-for-RwLockReadGuard%3C'_,+T%3E
+- symbol: <std::sync::poison::rwlock::RwLockReadGuard as core::ops::drop::Drop>::drop
+  event: unlock
+  object: {
+    arg: 0,
+    deref: 8
+  }
+# https://doc.rust-lang.org/std/sync/struct.RwLockWriteGuard.html#impl-Drop-for-RwLockWriteGuard%3C'_,+T%3E
+- symbol: <std::sync::poison::rwlock::RwLockWriteGuard as core::ops::drop::Drop>::drop
+  event: unlock
+  object: {
+    arg: 0,
+    deref: 0
+  }
 - symbol: std::rt::lang_start
   event: calls
   entry: 0
