@@ -5,6 +5,7 @@
 #include "llvm/IR/Function.h"
 #include "llvm/IR/InstIterator.h"
 #include "llvm/IR/InstrTypes.h"
+#include "llvm/ADT/StringExtras.h"
 
 #include <optional>
 #include <yaml-cpp/yaml.h>
@@ -94,6 +95,16 @@ void OperationIndex::loadOperations(std::filesystem::path path) {
     }
 }
 
+static llvm::StringRef getSymbolName(const llvm::Function &f) {
+    llvm::StringRef symbol = f.getName();
+    if (symbol.consume_front("\1")) {
+        if (char prefix = f.getParent()->getDataLayout().getGlobalPrefix())
+            symbol.consume_front(llvm::StringRef(&prefix, 1));
+        symbol = symbol.take_until([](char c) { return c == '$'; });
+    }
+    return symbol;
+}
+
 const Operation* OperationIndex::lookup(const llvm::Function &f) const {
     // In-order, we'll have to check:
     //  a. exact symbol
@@ -102,12 +113,7 @@ const Operation* OperationIndex::lookup(const llvm::Function &f) const {
     // im pretty sure we also have to account for __imp_ and
     // i think 32-bit targets suffix with something.
 
-    llvm::StringRef symbol = f.getName();
-    if (symbol.consume_front("\1")) {
-        if (char prefix = f.getParent()->getDataLayout().getGlobalPrefix())
-            symbol.consume_front(llvm::StringRef(&prefix, 1));
-        symbol = symbol.take_until([](char c) { return c == '$'; });
-    }
+    llvm::StringRef symbol = getSymbolName(f);
 
     // a. exact symbol
     if (auto it = _operations.find(symbol); it != _operations.end())
@@ -172,16 +178,25 @@ void OperationIndex::addOperation(std::string symbol, Operation op) {
 }
 
 Language OperationIndex::getLanguageOfSymbol(const llvm::Function &f) const {
-    std::string symbol = getSymbolKey(f).key;
+    llvm::StringRef symbol = getSymbolName(f);
     if (symbol.starts_with("_R"))
         return Language::RUST;
+
+    // non-v0 rust is _ZN...17h<16 hex>E.
+    if (symbol.starts_with("_ZN") && symbol.ends_with("E") && symbol.size() > 22) {
+        // but since that's kinda like itanium, we check for the hex
+        llvm::StringRef h = symbol.drop_back(1).take_back(19);
+        if (h.starts_with("17h") && llvm::all_of(h.drop_front(3), [](char c) { return llvm::isHexDigit(c);}))
+            return Language::RUST;
+    }
+
     if (symbol.starts_with("_Z"))
         return Language::CXX;
     return Language::C;
 }
 
 DemangledKey OperationIndex::getSymbolKey(const llvm::Function &f) const {
-    DemangledKey key = OperationKey::computeKey(f.getName());
+    DemangledKey key = OperationKey::computeKey(getSymbolName(f));
     OperationKey::rewrite(_profile->rewrites, key.key);
     OperationKey::rewrite(_profile->rewrites, key.generic);
     return key;
@@ -197,7 +212,7 @@ bool OperationIndex::isAllocator(const llvm::Function &f) const {
     if (_profile->allocators.empty())
         return false;
 
-    if (_profile->allocators.contains(f.getName().str()))
+    if (_profile->allocators.contains(getSymbolName(f).str()))
         return true;
 
     DemangledKey k = getSymbolKey(f);
@@ -209,7 +224,7 @@ ClosureRule OperationIndex::getClosureRule(Language l) const {
 }
 
 bool OperationIndex::isPure(const llvm::Function &f) const {
-    return f.isIntrinsic() || _profile->pure.contains(f.getName().str()) ||
+    return f.isIntrinsic() || _profile->pure.contains(getSymbolName(f).str()) ||
         _profile->pure.contains(getSymbolKey(f).key);
 }
 

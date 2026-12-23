@@ -25,7 +25,7 @@ namespace OperationKey {
         for (size_t i=0; i < s.size(); i++) {
             char c = s[i];
 
-            if (depth == 0 && c == '<' && llvm::StringRef(out).starts_with("operator")) {
+            if (depth == 0 && c == '<' && llvm::StringRef(out).ends_with("operator")) {
                 out += c;
                 continue;
             }
@@ -99,8 +99,10 @@ namespace OperationKey {
 
     inline void rewrite(const std::vector<std::pair<std::string, std::string>> &rewrites, std::string &name) {
         for (const auto &[o, n] : rewrites) {
-            size_t pos = name.find(o);
-            if (pos != std::string::npos)
+            if (o.empty())
+                continue;
+
+            for (size_t pos = name.find(o); pos != std::string::npos; pos = name.find(o, pos+n.length()))
                 name.replace(pos, o.length(), n);
         }
     }
