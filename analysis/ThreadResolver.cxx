@@ -3,8 +3,13 @@
 #include "andersen/PointsToAnalysis.h"
 #include "llvm/ADT/BitVector.h"
 #include "llvm/ADT/STLExtras.h"
+#include "llvm/ADT/SmallPtrSet.h"
 #include "llvm/ADT/SmallVector.h"
 #include "llvm/ADT/SparseBitVector.h"
+#include "llvm/IR/BasicBlock.h"
+#include "llvm/IR/CFG.h"
+#include "llvm/IR/Instructions.h"
+#include "program/OperationSummary.h"
 #include "util/Debug.h"
 #include <deque>
 
@@ -29,7 +34,9 @@ void ThreadResolver::buildCallGraph() {
         for (const llvm::Function *f : targets) {
             if (f->isDeclaration()) 
                 continue;
-            _callGraph.addEdge(_p.getFunctionByInstrId(site), _p.getFuncId(f), site, _s.lookup(*f) != nullptr);
+
+            const Operation *op = _s.lookup(*f);
+            _callGraph.addEdge(_p.getFunctionByInstrId(site), _p.getFuncId(f), site, op && !op->fromWrapper);
         }
     }
 
@@ -375,7 +382,33 @@ bool ThreadResolver::isFullJoin(const Thread &t, uint32_t join) const {
     const llvm::Instruction *siteInstr = _p.getInstructions()[t.site];
     if (joinInstr->getParent() == siteInstr->getParent())
         return join > t.site;
-    return _p.getPostDomTree(f).dominates(joinInstr->getParent(), siteInstr->getParent());
+
+    // a normal path from spawn -> a return passes some join..this sort of includes exception paths
+    // unless the policy shows that unwinding cannot reach the normal code again.
+    bool skipUnwind = _s.getExceptionPolicy() != ExceptionPolicy::UNWIND;
+    const llvm::BasicBlock *joinBlock = joinInstr->getParent();
+
+    llvm::SmallPtrSet<const llvm::BasicBlock*, 32> seen;
+    llvm::SmallVector<const llvm::BasicBlock*, 16> work;
+    work.push_back(siteInstr->getParent());
+
+    while (!work.empty()) {
+        const llvm::BasicBlock *b = work.pop_back_val();
+        if (b == joinBlock || !seen.insert(b).second)
+            continue;
+        
+        if (llvm::isa<llvm::ReturnInst>(b->getTerminator()))
+            return false;
+
+        auto *inv = llvm::dyn_cast<llvm::InvokeInst>(b->getTerminator());
+        for (const llvm::BasicBlock *n : llvm::successors(b)) {
+            if (n->isLandingPad() && (skipUnwind || (inv && inv->doesNotThrow())))
+                continue;
+            work.push_back(n);
+        }
+    }
+
+    return true;
 }
 
 uint32_t ThreadResolver::getOnceFlag(uint32_t instr, llvm::ArrayRef<SyncEvent> events) const {

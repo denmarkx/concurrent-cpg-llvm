@@ -53,6 +53,12 @@ enum ClosureRule : uint8_t {
     CALL_OPERATOR
 };
 
+enum class ExceptionPolicy : uint8_t {
+    NONE,
+    TERMINATE,
+    UNWIND,
+};
+
 enum class Language : uint8_t {
     UNKNOWN,
     C,
@@ -97,6 +103,7 @@ struct EventInfo {
 
 struct Profile {
     Language lang;
+    ExceptionPolicy exceptions = ExceptionPolicy::UNWIND;
     ClosureRule closure = ClosureRule::NONE;
     std::vector<std::pair<std::string, std::string>> rewrites;
     std::vector<std::string> inlines;
@@ -111,6 +118,7 @@ public:
     const Operation *lookup(const llvm::Function&) const;
 
     ClosureRule getClosureRule(Language l) const;
+    ExceptionPolicy getExceptionPolicy() const;
 
     bool isInlineHelper(const llvm::Function &f) const;
     bool isAllocator(const llvm::Function &f) const;
@@ -206,4 +214,11 @@ inline ClosureRule getClosureFromStr(std::string &str) {
         .Case("exact", ClosureRule::EXACT)
         .Case("call_operator", ClosureRule::CALL_OPERATOR)
         .Default(ClosureRule::NONE);
+}
+
+inline ExceptionPolicy getExceptionPolicyFromStr(std::string &str) {
+    return llvm::StringSwitch<ExceptionPolicy>(str)
+        .Case("unwind", ExceptionPolicy::UNWIND)
+        .Case("terminate", ExceptionPolicy::TERMINATE)
+        .Default(ExceptionPolicy::NONE);
 }

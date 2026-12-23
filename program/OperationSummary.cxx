@@ -20,12 +20,17 @@ void OperationIndex::loadProfile(std::filesystem::path path) {
 
     std::string language = data["language"].as<std::string>();
     std::string closure = "";
+    std::string exceptions = "";
+
     if (data["closure"].IsDefined())
         closure = data["closure"].as<std::string>();
+    if (data["exceptions"].IsDefined())
+        exceptions = data["exceptions"].as<std::string>();
 
     Profile p;
     p.lang = getLanguageFromStr(language);
     p.closure = getClosureFromStr(closure);
+    p.exceptions = getExceptionPolicyFromStr(exceptions);
 
     for (const YAML::Node &node : data["inlines"])
         p.inlines.push_back(node.as<std::string>());
@@ -194,4 +199,8 @@ ClosureRule OperationIndex::getClosureRule(Language l) const {
 bool OperationIndex::isPure(const llvm::Function &f) const {
     return f.isIntrinsic() || _profile->pure.contains(f.getName().str()) ||
         _profile->pure.contains(getSymbolKey(f).key);
+}
+
+ExceptionPolicy OperationIndex::getExceptionPolicy() const {
+    return _profile->exceptions;
 }
