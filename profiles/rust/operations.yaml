@@ -1,3 +1,4 @@
+# https://doc.rust-lang.org/std/thread/fn.spawn.html
 - symbol: std::thread::functions::spawn
   event: thread_spawn
   handle_out: 0
@@ -9,18 +10,22 @@
     arg: 1,
     rest: true
   }
+# https://doc.rust-lang.org/beta/std/thread/struct.JoinHandle.html#method.join
 - symbol: <std::thread::join_handle::JoinHandle>::join
   event: thread_join
   handle_in: 0
+# https://doc.rust-lang.org/std/sync/poison/struct.Mutex.html#method.lock
 - symbol: <std::sync::poison::mutex::Mutex>::lock
   event: lock
   object: 1
+# https://doc.rust-lang.org/std/sync/struct.MutexGuard.html#impl-Drop-for-MutexGuard%3C'_,+T%3E
 - symbol: <std::sync::poison::mutex::MutexGuard as core::ops::drop::Drop>::drop
   event: unlock
   object: {
     arg: 0,
     deref: 0 # MutexGuard { l: &Mutex, }
   }
+# https://doc.rust-lang.org/std/sync/struct.Once.html#method.call_once
 - symbol: <std::sync::once::Once>::call_once
   event: once
   object: 0
@@ -32,6 +37,20 @@
     arg: 1,
     rest: true
   }
+# TODO: not checked on win32, but i doubt it uses futex
+#   ..unless this is how they named condvar's package
+- symbol: <std::sys::sync::condvar::futex::Condvar>::wait
+  event: cond_wait
+  object: 0
+  mutex: 1
+# https://doc.rust-lang.org/std/sync/struct.Condvar.html#method.notify_one
+- symbol: <std::sync::poison::condvar::Condvar>::notify_one
+  event: cond_signal
+  object: 0
+# https://doc.rust-lang.org/std/sync/struct.Condvar.html#method.notify_all
+- symbol: <std::sync::poison::condvar::Condvar>::notify_all
+  event: cond_signal
+  object: 0
 - symbol: std::rt::lang_start
   event: calls
   entry: 0

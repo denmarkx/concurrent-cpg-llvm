@@ -10,3 +10,15 @@ static_race:
 unguarded:
   races: 3
   atomicity: 2
+arc_unguarded:
+  races: 1
+  atomicity: 0
+atomic_mono:
+  races: 1
+  atomicity: 0
+thread_loop:
+  races: 2
+  atomicity: 1
+rs_condvar:
+  races: 0
+  atomicity: 0
