@@ -9,7 +9,9 @@
 #include "llvm/Support/SourceMgr.h"
 #include "llvm/IR/InstIterator.h"
 #include "andersen/PointsToAnalysis.h"
+#include "program/OperationSummary.h"
 #include "program/ProgramAnalysis.h"
+#include "program/AtomicNormalization.h"
 
 #include <cassert>
 #include <format>
@@ -35,7 +37,7 @@ static std::unique_ptr<llvm::LLVMContext> _ctx;
 static std::unique_ptr<llvm::Module> _m;
 static std::unique_ptr<ProgramAnalysis> _p;
 
-inline const ProgramAnalysis& loadFile(const std::string &file) {
+inline const ProgramAnalysis& loadFile(const std::string &file, const OperationIndex &index) {
     llvm::SMDiagnostic error;
 
     _ctx = std::make_unique<llvm::LLVMContext>();
@@ -43,6 +45,8 @@ inline const ProgramAnalysis& loadFile(const std::string &file) {
     if (!_m) {
         error.print("", llvm::errs());
     }
+
+    inlineAtomicHelpers(*_m, index);
 
     _p = std::make_unique<ProgramAnalysis>();
     _p->index(*_m);

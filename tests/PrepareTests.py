@@ -23,3 +23,27 @@ for file in pathlib.Path("c").rglob("*.c"):
         f"{file.parent}/{file.stem}.ll",
     ])
     proc.wait();
+
+for file in pathlib.Path("rust").rglob("*.rs"):
+    proc = subprocess.Popen([
+        "rustc",
+        "--emit=llvm-ir",
+        "-Copt-level=0",
+        "-Cpanic=abort",
+        "-Csymbol-mangling-version=v0",
+        f"{file.parent}/{file.name}",
+        "-o",
+        f"{file.parent}/{file.stem}.ll",
+    ])
+    proc.wait();
+
+    proc = subprocess.Popen([
+        "opt",
+        "-S",
+        "--passes=sroa,loop-simplify",
+        f"{file.parent}/{file.stem}.ll",
+        "-o",
+        f"{file.parent}/{file.stem}.ll",
+    ])
+    proc.wait();
+

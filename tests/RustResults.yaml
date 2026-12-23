@@ -1,0 +1,12 @@
+once_call:
+  races: 0
+  atomicity: 0
+atomic_pass:
+  races: 0
+  atomicity: 0
+static_race:
+  races: 1
+  atomicity: 0
+unguarded:
+  races: 3
+  atomicity: 2

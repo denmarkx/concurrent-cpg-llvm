@@ -8,7 +8,7 @@
 
 int main() {
     OperationIndex index("../profiles/posix");
-    const ProgramAnalysis &p = loadFile("../tests/ir/sync.ll");
+    const ProgramAnalysis &p = loadFile("../tests/ir/sync.ll", index);
     promoteWrappers(index, p);
     PointsToAnalysis pta(p, index);
     pta.run();
