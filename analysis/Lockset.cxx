@@ -300,7 +300,7 @@ void Lockset::edgeTransfer(uint32_t instrId, unsigned int succIdx, LockState &mu
         bool eq = cmp->getPredicate() == llvm::ICmpInst::ICMP_EQ;
         if (!eq && cmp->getPredicate() != llvm::ICmpInst::ICMP_NE)
             return;
-        callNZ = (succIdx == 0) == eq;
+        callNZ = (succIdx == 0) != eq;
     }
 
     uint32_t callId = call ? _p.getInstrId(call) : ~0u;

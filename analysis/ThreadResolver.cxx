@@ -189,14 +189,14 @@ llvm::SmallVector<uint32_t, 2> ThreadResolver::routines(const SpawnInfo &sp) {
     for (const llvm::Function *f : sp.routines) {
         if (!f->isDeclaration())
             out.push_back(_p.getFuncId(f));
-
-        if (!out.empty())
-            return out;
-
-        for (const llvm::Function *f : _pta.escaped)
-            if (!f->isDeclaration() && f->arg_size() <= 1)
-                out.push_back(_p.getFuncId(f));
     }
+
+    if (!out.empty())
+        return out;
+
+    for (const llvm::Function *f : _pta.escaped)
+        if (!f->isDeclaration() && f->arg_size() <= 1)
+            out.push_back(_p.getFuncId(f));
     return out;
 }
 
