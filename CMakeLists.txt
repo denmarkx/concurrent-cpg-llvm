@@ -72,23 +72,23 @@ endforeach()
 add_executable(CProfileTest tests/CProfileTest.cxx)
 target_link_libraries(CProfileTest PRIVATE CCPG_A)
 
-file(GLOB C_FILES CONFIGURE_DEPENDS tests/c/*.ll)
-foreach(src ${C_FILES})
-    get_filename_component(FILE_NAME ${src} NAME)
-    add_test(NAME ${src} COMMAND CProfileTest "${FILE_NAME}" "posix")
-    set_tests_properties(${src} PROPERTIES LABELS "posix")
-endforeach()
+set(PROG_TESTS
+    c
+    cxx
+    rust
+    win32
+)
 
-file(GLOB CXX_FILES CONFIGURE_DEPENDS tests/cxx/*.ll)
-foreach(src ${CXX_FILES})
-    get_filename_component(FILE_NAME ${src} NAME)
-    add_test(NAME ${src} COMMAND CProfileTest "${FILE_NAME}" "cxx")
-    set_tests_properties(${src} PROPERTIES LABELS "cxx")
-endforeach()
-
-file(GLOB RS_FILES CONFIGURE_DEPENDS tests/rust/*.ll)
-foreach(src ${RS_FILES})
-    get_filename_component(FILE_NAME ${src} NAME)
-    add_test(NAME ${src} COMMAND CProfileTest "${FILE_NAME}" "rust")
-    set_tests_properties(${src} PROPERTIES LABELS "rust")
+foreach(TEST ${PROG_TESTS})
+    file(GLOB TEST_FILES CONFIGURE_DEPENDS tests/${TEST}/*.ll)
+    if (${TEST} STREQUAL "c")
+        set(PROFILE "posix")
+    else()
+        set(PROFILE ${TEST})
+    endif()
+    foreach(src ${TEST_FILES})
+        get_filename_component(FILE_NAME ${src} NAME)
+        add_test(NAME ${src} COMMAND CProfileTest "${FILE_NAME}" "${PROFILE}")
+        set_tests_properties(${src} PROPERTIES LABELS "${PROFILE}")
+    endforeach()
 endforeach()
