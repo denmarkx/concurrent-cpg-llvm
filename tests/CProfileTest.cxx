@@ -11,17 +11,9 @@
 #include "analysis/MHParallel.h"
 #include "analysis/MemoryModel.h"
 #include "llvm/ADT/StringRef.h"
-#include "llvm/ADT/StringSwitch.h"
 
 #include <cctype>
 #include <yaml-cpp/yaml.h>
-
-std::string getTestDirFromProfile(llvm::StringRef str) {
-    std::string l = str.lower();
-    return llvm::StringSwitch<std::string>(l)
-        .Case("posix", "c")
-        .Default(l);
-}
 
 std::string getResultFileFromTestDir(llvm::StringRef str) {
     std::string l = str.lower();
@@ -32,7 +24,7 @@ std::string getResultFileFromTestDir(llvm::StringRef str) {
 int main(int argc, char **argv) {
     std::string program_file = std::string(argv[1]);
     std::string profile = std::string(argv[2]);
-    std::string test_lang = getTestDirFromProfile(argv[2]);
+    std::string test_dir = std::string(argv[3]);
 
     std::string program_name = program_file.substr(0, program_file.size()-3);
 
@@ -40,7 +32,7 @@ int main(int argc, char **argv) {
     llvm::errs() << (_m != nullptr) << "\n";
 
     const ProgramAnalysis &p = loadFile(
-        "../tests/" + test_lang + "/" + program_file, index);
+        "../tests/" + test_dir + "/" + program_file, index);
     promoteWrappers(index, p);
     PointsToAnalysis pta(p, index);
     pta.run();
@@ -64,7 +56,7 @@ int main(int argc, char **argv) {
     
     auto atomicity = findViolations(p, pta, ls.getAccesses(), mm, syncEvents, mhp, sharedObjs);
 
-    YAML::Node data = YAML::LoadFile("../tests/" + getResultFileFromTestDir(test_lang));
+    YAML::Node data = YAML::LoadFile("../tests/" + getResultFileFromTestDir(test_dir));
     const auto &x = data[program_name];
     unsigned int numRaces = x["races"].as<unsigned int>();
     unsigned int numAtomicity = x["atomicity"].as<unsigned int>();

@@ -77,18 +77,21 @@ set(PROG_TESTS
     cxx
     rust
     win32
+    rustPL
 )
 
 foreach(TEST ${PROG_TESTS})
     file(GLOB TEST_FILES CONFIGURE_DEPENDS tests/${TEST}/*.ll)
     if (${TEST} STREQUAL "c")
         set(PROFILE "posix")
+    elseif (${TEST} STREQUAL "rustPL")
+        set(PROFILE "rust")
     else()
         set(PROFILE ${TEST})
     endif()
     foreach(src ${TEST_FILES})
         get_filename_component(FILE_NAME ${src} NAME)
-        add_test(NAME ${src} COMMAND CProfileTest "${FILE_NAME}" "${PROFILE}")
-        set_tests_properties(${src} PROPERTIES LABELS "${PROFILE}")
+        add_test(NAME ${src} COMMAND CProfileTest "${FILE_NAME}" "${PROFILE}" "${TEST}")
+        set_tests_properties(${src} PROPERTIES LABELS "${TEST}")
     endforeach()
 endforeach()
