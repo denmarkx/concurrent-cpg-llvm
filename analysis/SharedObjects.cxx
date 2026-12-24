@@ -1,4 +1,5 @@
 #include "analysis/SharedObjects.h"
+#include "analysis/SyncModel.h"
 #include "llvm/ADT/BitVector.h"
 #include "llvm/IR/GlobalVariable.h"
 #include <vector>
@@ -16,6 +17,17 @@ llvm::BitVector computeSharedObjects(const ProgramAnalysis &p,
             work.push_back(o);
         }
     };
+
+    for (const SyncEvent &e : events) {
+        if (e.kind != SyncKind::JOIN || !e.op)
+            continue;
+        auto *cb = llvm::cast<llvm::CallBase>(p.getInstructions()[e.instr]);
+        if (const std::optional<ArgRef> &r = (*e.op)[Role::RETVAL_OUT]; r && r->index < cb->arg_size()) {
+            for (uint32_t l : pta.ptsOf(cb->getArgOperand(r->index)))
+                for (uint32_t m : pta.contentsOf(l))
+                    reach(m);
+        }
+    }
 
     for (uint32_t o = 0; o < pta.objs.size(); o++) {
         ObjectKind k = pta.objs[o].kind;

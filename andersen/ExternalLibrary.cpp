@@ -314,8 +314,18 @@ bool Andersen::addConstraintForPrimitive(const CallBase *cs, const Function *f) 
       }
       return true;
     }
+    case Event::THREAD_EXIT: {
+      if (const std::optional<ArgRef> &v = (*p)[Role::VALUE]) {
+        NodeIndex val = argumentNode(cs, {v->index, v->deref});
+        if (val != AndersNodeFactory::InvalidIndex) {
+          _routineRets.push_back(val);
+          for (NodeIndex o : _joinRetvals)
+            addConstraint(AndersConstraint::STORE, o, val);
+        }
+      }
     default:
       return true;
+  }
   }
 }
 

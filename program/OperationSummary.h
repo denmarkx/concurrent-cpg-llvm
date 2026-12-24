@@ -20,6 +20,7 @@ enum class Event : uint8_t {
     NONE,
     THREAD_SPAWN,
     THREAD_JOIN,
+    THREAD_EXIT,
     MUTEX_LOCK,
     MUTEX_UNLOCK,
     MUTEX_TRY_LOCK,
@@ -178,6 +179,7 @@ private:
         return llvm::StringSwitch<std::optional<Event>>(str.lower())
             .Case("thread_spawn", Event::THREAD_SPAWN)
             .Case("thread_join", Event::THREAD_JOIN)
+            .Case("thread_exit", Event::THREAD_EXIT)
             .Case("lock", Event::MUTEX_LOCK)
             .Case("unlock", Event::MUTEX_UNLOCK)
             .Case("try_lock", Event::MUTEX_TRY_LOCK)
