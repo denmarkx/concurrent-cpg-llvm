@@ -1,0 +1,9 @@
+w32_thread:
+  races: 1
+  atomicity: 0
+w32_trylock:
+  races: 0
+  atomicity: 0
+w32_lock:
+  races: 0
+  atomicity: 0

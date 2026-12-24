@@ -24,6 +24,9 @@ def clang(file):
     ])
     proc.wait();
 
+for file in pathlib.Path("win32").rglob("*.c"):
+    clang(file)
+
 for file in pathlib.Path("c").rglob("*.c"):
     clang(file)
 

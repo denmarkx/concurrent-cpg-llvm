@@ -1,0 +1,10 @@
+language: c
+exceptions: none
+closure: none
+allocators: [
+  "HeapAlloc",
+  "malloc",
+  "calloc",
+  "LocalAlloc",
+  "GlobalAlloc"
+]
