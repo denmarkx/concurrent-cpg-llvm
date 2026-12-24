@@ -44,6 +44,7 @@ set(SOURCES
     analysis/MHParallel.cxx
     analysis/MemoryModelRelations.cxx
     analysis/SharedObjects.cxx
+    program/ModuleLoader.cxx
 )
 
 add_library(CCPG_A STATIC ${SOURCES})

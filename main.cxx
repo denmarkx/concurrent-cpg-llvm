@@ -11,6 +11,7 @@
 #include "parsing/GraphParserPass.h"
 #include "parsing/Neo4jBuilder.h"
 #include "program/AtomicNormalization.h"
+#include "program/ModuleLoader.h"
 #include "program/OperationSummary.h"
 #include "program/ProgramAnalysis.h"
 #include "subgraph/ControlFlowGraph.h"
@@ -23,11 +24,11 @@
 #include "llvm/IR/LLVMContext.h"
 #include <memory>
 
-int main() {
+int main(int argc, char** argv) {
     llvm::LLVMContext ctx;
     llvm::SMDiagnostic error;
     
-    std::unique_ptr<llvm::Module> module = llvm::parseIRFile("files/rust_mutex.ll", error, ctx);
+    auto module = loadModules(argv[1], ctx);
 
     if (!module) {
         error.print("", llvm::errs());
@@ -42,7 +43,7 @@ int main() {
     // PM.add(new ControlFlowGraph(*nodeMgr, *subgraphMgr));
     PM.run(*module);
 
-    OperationIndex index("profiles/rust");
+    OperationIndex index("profiles/rust,profiles/posix");
 
     inlineAtomicHelpers(*module, index);
 
