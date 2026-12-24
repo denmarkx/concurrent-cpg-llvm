@@ -108,6 +108,9 @@ private:
   llvm::DenseSet<const llvm::Function *> _userCode;
   bool _hasRows = false;
 
+  llvm::DenseMap<const llvm::Value *, NodeIndex> _blobs;
+  llvm::DenseMap<const llvm::Function *, NodeIndex> _retBlobs;
+
   // Two main phases
   void collectConstraints(const llvm::Module &);
   void solveConstraints();
@@ -163,6 +166,12 @@ private:
 
   void intOrigin(const llvm::Value *v, IntOrigin &out, llvm::DenseSet<const llvm::Value*> &seen) const;
   bool intMayEscape(const llvm::Value *v, llvm::DenseSet<const llvm::Value*> &seen) const;
+
+  NodeIndex blobOf(const llvm::Value *v);
+  NodeIndex retBlobOf(const llvm::Function *f);
+  void addBlobLoad(NodeIndex blob, const llvm::Value *ptr, const llvm::Type *ty);
+  void addBlobStore(const llvm::Value *ptr, const llvm::Value *v);
+  bool isCarrier(const llvm::Type *t) const;
 
   void bindEscapedFunction(const llvm::Function *f);
   void copyMemcpyContents(unsigned idx, NodeIndex obj, bool isSource);

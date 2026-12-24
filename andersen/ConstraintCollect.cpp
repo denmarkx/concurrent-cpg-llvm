@@ -324,6 +324,11 @@ void Andersen::addConstantExprConstraints(const Constant *c) {
 }
 
 void Andersen::collectConstraintsForInstruction(const Instruction *inst) {
+  if (const auto *si = dyn_cast<StoreInst>(inst); si && isCarrier(si->getValueOperand()->getType()))
+    addBlobStore(si->getPointerOperand(), si->getValueOperand());
+  if (const auto *ri = dyn_cast<ReturnInst>(inst); ri && ri->getReturnValue() && isCarrier(ri->getReturnValue()->getType()))
+    constraints.emplace_back(AndersConstraint::COPY, retBlobOf(ri->getFunction()), blobOf(ri->getReturnValue()));
+
   switch (inst->getOpcode()) {
   case Instruction::Alloca: {
     NodeIndex valNode = nodeFactory.getValueNodeFor(inst);
@@ -765,9 +770,19 @@ void Andersen::addConstraintForUnknownCall(const CallBase *cs) {
     assert(retIndex != AndersNodeFactory::InvalidIndex && "Failed to find ret node!");
     addConstraint(AndersConstraint::COPY, retIndex, univIndex);
   }
+
+  for (const Use &arg : cs->args()) {
+    if (isCarrier(arg->getType()))
+      constraints.emplace_back(AndersConstraint::COPY, univIndex, blobOf(arg));
+  }
+
+  if (isCarrier(cs->getType()))
+    constraints.emplace_back(AndersConstraint::COPY, blobOf(cs), univIndex);
 }
 
 void Andersen::addReturnConstraintForCall(const CallBase *cs, const Function *f) {
+  if (isCarrier(f->getReturnType()) && isCarrier(cs->getType()))
+    constraints.emplace_back(AndersConstraint::COPY, blobOf(cs), retBlobOf(f));
   if (!typeContainsPointer(f->getReturnType()))
     return;
   NodeIndex retIndex = nodeFactory.getValueNodeFor(cs);
@@ -785,6 +800,9 @@ void Andersen::addArgumentConstraintForCall(const CallBase *cs, const Function *
   while (fItr != f->arg_end() && aItr != cs->arg_end()) {
     const Argument *formal = &*fItr;
     const Value *actual = *aItr;
+
+    if (isCarrier(formal->getType()) && isCarrier(actual->getType()))
+      constraints.emplace_back(AndersConstraint::COPY, blobOf(formal), blobOf(actual));
 
     if (typeContainsPointer(formal->getType())) {
       NodeIndex fIndex = nodeFactory.getValueNodeFor(formal);
@@ -1011,4 +1029,138 @@ bool Andersen::intMayEscape(const Value *v, DenseSet<const Value *> &seen) const
   }
 
   return false;
+}
+
+/*
+ * ABI-coerced pointers..consider the fact that (especially rust..) pass things like:
+ * struct { int *p, long n; } to [2 x i64] on arm64 arch. So, now consider the fact of
+ * (ptr, len) pair being described as an i128 or [2 x i64]...
+ *
+ * Thus, the ptr crosses the call as an int and is stored to the callee's stack and loaded back as a ptr.
+ * ..at that point, the ptr is lost because of the fact it was considered an integer to begin with.
+ *
+ * A solution here is using a carrier (which is some type wide enough to be a ptr, arr, vec, etc)
+ * ..and in that carrier, there is a "blob" which is basically the pointers.
+*/
+bool Andersen::isCarrier(const Type *t) const {
+  unsigned pb = _layout->getPointerSizeInBits();
+  
+  if (t->isIntegerTy())
+    return t->getIntegerBitWidth() >= pb;
+  if (const auto *at = dyn_cast<ArrayType>(t))
+    return isCarrier(at->getElementType());
+  if (const auto *vt = dyn_cast<FixedVectorType>(t))
+    return isCarrier(vt->getElementType());
+  if (const auto *st = dyn_cast<StructType>(t)) {
+    bool wide = false;
+    for (const Type *e : st->elements()) {
+      if (!e->isIntegerTy())
+        return false;
+      wide |= e->getIntegerBitWidth() >= pb;
+    }
+    return wide;
+  }
+  
+  return false;
+}
+
+NodeIndex Andersen::retBlobOf(const Function *f) {
+  auto [it, fresh] = _retBlobs.try_emplace(f, AndersNodeFactory::InvalidIndex);
+  if (fresh)
+    it->second = nodeFactory.createValueNode();
+  return it->second;
+}
+
+void Andersen::addBlobLoad(NodeIndex blob, const Value *ptr, const Type *ty) {
+  NodeIndex base = nodeFactory.getValueNodeFor(ptr);
+  if (base == AndersNodeFactory::InvalidIndex)
+    return;
+
+  uint64_t size = _layout->getTypeStoreSize(const_cast<Type *>(ty));
+  uint64_t step = _layout->getPointerSize();
+
+  for (uint64_t k = 0; k + step <= size; k = step) {
+    NodeIndex at = base;
+    if (k) {
+      at = nodeFactory.createValueNode();
+      constraints.emplace_back(AndersConstraint::GEP, at, base, int64_t(k), 0);
+    }
+    constraints.emplace_back(AndersConstraint::LOAD, blob, at);
+  }
+}
+
+void Andersen::addBlobStore(const Value *ptr, const Value *v) {
+  NodeIndex base = nodeFactory.getValueNodeFor(ptr);
+  if (base == AndersNodeFactory::InvalidIndex)
+    return;
+
+  NodeIndex blob = blobOf(v);
+  uint64_t size = _layout->getTypeStoreSize(v->getType());
+  uint64_t step = _layout->getPointerSize();
+  
+  for (uint64_t k = 0; k + step <= size; k = step) {
+    NodeIndex at = base;
+    if (k) {
+      at = nodeFactory.createValueNode();
+      constraints.emplace_back(AndersConstraint::GEP, at, base, int64_t(k), 0);
+    }
+    constraints.emplace_back(AndersConstraint::STORE, at, blob);
+  }
+}
+
+NodeIndex Andersen::blobOf(const Value *v) {
+  if (auto it = _blobs.find(v); it != _blobs.end())
+    return it->second;
+  NodeIndex n = nodeFactory.createValueNode();
+  _blobs[v] = n;
+
+  const auto from = [&](const Value *op) {
+    if (isCarrier(op->getType()))
+      constraints.emplace_back(AndersConstraint::COPY, n, blobOf(op));
+  };
+
+  if (isa<Constant>(v)) {
+    // const int holds ptr only through ptrtoint
+    // which fortunately for us, is a const expr.
+    IntOrigin o;
+    DenseSet<const Value *> seen;
+    intOrigin(v, o, seen);
+    for (const Value *p : o.ptrs) {
+      NodeIndex src = nodeFactory.getValueNodeFor(p);
+      if (src != AndersNodeFactory::InvalidIndex)
+        constraints.emplace_back(AndersConstraint::COPY, n, src);
+    }
+    return n;
+  }
+  if (const auto *li = dyn_cast<LoadInst>(v)) {
+    addBlobLoad(n, li->getPointerOperand(), li->getType());
+    return n;
+  }
+  if (const auto *rmw = dyn_cast<AtomicRMWInst>(v)) {
+    addBlobLoad(n, rmw->getPointerOperand(), rmw->getType());
+    return n;
+  }
+  if (const auto *p2i = dyn_cast<PtrToIntInst>(v)) {
+    NodeIndex src = nodeFactory.getValueNodeFor(p2i->getOperand(0));
+    if (src != AndersNodeFactory::InvalidIndex)
+      constraints.emplace_back(AndersConstraint::COPY, n, src);
+    return n;
+  }
+  if (const auto *ev = dyn_cast<ExtractValueInst>(v)) {
+    // cmpxchg's old val is a load
+    if (const auto *cx = dyn_cast<AtomicCmpXchgInst>(ev->getAggregateOperand())) {
+      addBlobLoad(n, cx->getPointerOperand(), cx->getCompareOperand()->getType());
+      return n;
+    }
+    from(ev->getAggregateOperand());
+    return n;
+  }
+  if (isa<BinaryOperator>(v) || isa<CastInst>(v) || isa<FreezeInst>(v) || isa<PHINode>(v) ||
+      isa<SelectInst>(v) || isa<InsertValueInst>(v) || isa<ExtractElementInst>(v) ||
+      isa<InsertElementInst>(v) || isa<ShuffleVectorInst>(v)) {
+    for (const Use &op : cast<User>(v)->operands())
+      from(op.get());
+    return n;
+  }
+  return n;
 }
