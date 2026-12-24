@@ -615,13 +615,7 @@ bool MemoryModel::happensAfter(uint32_t a, uint32_t b, uint32_t t) const {
 
     // A flag read has a SW only when it reads some value AND the instr "b" must be behind a guard.
     if (auto g = _flagGuard.find(a); g != _flagGuard.end()) {
-        const llvm::Instruction *bInstr = _p.getInstructions()[_events[b].instr];
-        if (bInstr->getFunction() != g->second.first->getParent())
-            return false;
-
-        llvm::BasicBlockEdge edge(g->second.first, g->second.second);
-        uint32_t f = _p.getFunctionByInstrId(_events[b].instr);
-        if (!_p.getDomTree(f).dominates(edge, bInstr->getParent()))
+        if (!checkGuardDominates(t, g->second, _events[b].instr, 8))
             return false;
     }
 
@@ -815,9 +809,22 @@ std::optional<GuardEdge> MemoryModel::guardsOnEqual(uint32_t r, int64_t v1, int6
             if (k != v1)
                 eq = !eq;
 
-            for (const llvm::User *bu : cmp->users())
-                if (auto *br = llvm::dyn_cast<llvm::BranchInst>(bu); br && br->isConditional())
-                    return GuardEdge{br->getParent(), br->getSuccessor(eq ? 0 : 1)};
+            // there is a specific case where while (!x) will translate the cmp to use xor.
+            llvm::SmallVector<std::pair<const llvm::Value*, bool>, 4> conds{{cmp, eq}};
+            while (!conds.empty()) {
+                auto [c, e] = conds.pop_back_val();
+                for (const llvm::User *bu : cmp->users()) {
+                    if (auto *br = llvm::dyn_cast<llvm::BranchInst>(bu); br && br->isConditional())
+                        return GuardEdge{br->getParent(), br->getSuccessor(eq ? 0 : 1)};
+                    if (auto *bo = llvm::dyn_cast<llvm::BinaryOperator>(bu); bo &&
+                        bo->getOpcode() == llvm::Instruction::Xor && bo->getType()->isIntegerTy(1)) {
+
+                        // xor %x, <some const>
+                        if (auto *k = llvm::dyn_cast<llvm::ConstantInt>(bo->getOperand(1)); k && k->isOne())
+                            conds.push_back({bo, !e});
+                    }
+                }
+            }
         }
     }
     return std::nullopt;
@@ -868,4 +875,26 @@ std::optional<int64_t> MemoryModel::getInitValue(SyncKind kind, uint32_t loc) co
 uint32_t MemoryModel::getEventOf(const SyncEvent *s) const {
     auto it = _syncOf.find(s);
     return it == _syncOf.end() ? ~0u : it->second;
+}
+
+bool MemoryModel::checkGuardDominates(uint32_t t, const GuardEdge &g, uint32_t instr, unsigned int d) const {
+    uint32_t guardF = _p.getFuncId(g.first->getParent());
+    uint32_t f = _p.getFunctionByInstrId(instr);
+    if (f == guardF) {
+        llvm::BasicBlockEdge edge(g.first, g.second);
+        return _p.getDomTree(f).dominates(edge, _p.getInstructions()[instr]->getParent());
+    }
+
+    if (d == 0 || llvm::is_contained(_tr.getAllThreads()[t].entries, f))
+        return false;
+
+    bool any = false;
+    for (const CallEdge &e : _tr.getCallGraph().edgesInto(f)) {
+        if (e.viaPrimitive || _tr.getAllThreads()[t].exec[e.caller] == Count::Zero)
+            continue;
+        if (!checkGuardDominates(t, g, e.site, d-1))
+            return false;
+        any = true;
+    }
+    return any;
 }

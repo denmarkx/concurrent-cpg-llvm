@@ -146,6 +146,8 @@ private:
     std::optional<AtomicFlag> matchAtomicFlag(uint32_t l);
     std::optional<GuardEdge> guardsOnEqual(uint32_t r, int64_t v, int64_t v0) const;
 
+    bool checkGuardDominates(uint32_t t, const GuardEdge &g, uint32_t instr, unsigned int d) const;
+
     uint32_t getEventOf(const SyncEvent*) const;
 
 private:
