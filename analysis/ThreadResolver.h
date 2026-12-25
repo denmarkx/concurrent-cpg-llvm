@@ -6,6 +6,7 @@
 #include "program/CallGraph.h"
 #include "andersen/PointsToAnalysis.h"
 #include "llvm/ADT/SparseBitVector.h"
+#include "analysis/ThreadLoopAnalysisStruct.h"
 
 #include <vector>
 
@@ -85,7 +86,7 @@ public:
         const OperationIndex &S,
         std::vector<SyncEvent> &syncEvents
     );
-    
+
     void run();
 
     Count getCountInThread(int i, const Thread &t) const;
@@ -108,6 +109,7 @@ private:
     void computeCounts();
     void makeSingleton();
     void resolveStrong();
+    void resolveJoin(Thread &t);
 
     llvm::SmallVector<uint32_t, 2> routines(const SpawnInfo &sp);
 
@@ -133,4 +135,6 @@ private:
     llvm::DenseMap<ThreadKey, uint32_t> _byKey;
     std::vector<Thread> _threads;
     std::vector<OnceCall> _onceCalls;
+
+    std::map<const llvm::Function*, std::unique_ptr<ThreadLoopAnalysis>> _loopAnalyses;
 };

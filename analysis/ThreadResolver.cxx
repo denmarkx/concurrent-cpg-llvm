@@ -246,6 +246,9 @@ void ThreadResolver::resolveStrong() {
                 break;
             }
         }
+
+        if (!t.fullJoin && t.m == Count::W)
+            resolveJoin(t);
     }
 }
 

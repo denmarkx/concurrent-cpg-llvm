@@ -27,7 +27,7 @@ int main() {
     llvm::LLVMContext ctx;
     llvm::SMDiagnostic error;
     
-    std::unique_ptr<llvm::Module> module = llvm::parseIRFile("files/rust_mutex.ll", error, ctx);
+    std::unique_ptr<llvm::Module> module = llvm::parseIRFile("files/join_test.ll", error, ctx);
 
     if (!module) {
         error.print("", llvm::errs());
@@ -42,7 +42,7 @@ int main() {
     // PM.add(new ControlFlowGraph(*nodeMgr, *subgraphMgr));
     PM.run(*module);
 
-    OperationIndex index("profiles/rust");
+    OperationIndex index("profiles/posix");
 
     inlineAtomicHelpers(*module, index);
 
@@ -68,14 +68,14 @@ int main() {
     MemoryModel memory(analysis, _pts, res, index, syncEvents);
     memory.run();
 
-    llvm::BitVector sharedObjs = computeSharedObjects(analysis, _pts, syncEvents);
+    // llvm::BitVector sharedObjs = computeSharedObjects(analysis, _pts, syncEvents);
 
-    findRaces(analysis, _pts, ls.getAccesses(), memory, mhp, sharedObjs);
+    // findRaces(analysis, _pts, ls.getAccesses(), memory, mhp, sharedObjs);
 
-    findViolations(analysis, _pts, ls.getAccesses(), memory, syncEvents, mhp, sharedObjs);
+    // findViolations(analysis, _pts, ls.getAccesses(), memory, syncEvents, mhp, sharedObjs);
 
-    MayRelations mr(analysis, _pts, res, memory, syncEvents, ls.getAccesses());
-    mr.run();
+    // MayRelations mr(analysis, _pts, res, memory, syncEvents, ls.getAccesses());
+    // mr.run();
 
     // Neo4jBuilder builder = Neo4jBuilder("neo4j", "00000000");
     // builder.persist(*nodeMgr, *subgraphMgr);

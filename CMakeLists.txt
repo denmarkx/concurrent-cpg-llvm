@@ -38,6 +38,7 @@ set(SOURCES
     program/AtomicNormalization.cxx
     program/CallGraph.cxx
     analysis/ThreadResolver.cxx
+    analysis/ThreadLoopAnalysis.cxx
     analysis/SyncModel.cxx
     analysis/MemoryModel.cxx
     analysis/Lockset.cxx
