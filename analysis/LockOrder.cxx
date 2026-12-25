@@ -7,8 +7,6 @@
 #include <algorithm>
 #include <set>
 
-// TODO: recurisve mutex oh my god
-
 /*
  * Blocking lock on m while l may be held gets an edge.
  * non-waiting trylocks give no edges.
@@ -25,7 +23,7 @@ void LockOrder::addEdges(const SyncEvent &e, uint32_t t, const llvm::SparseBitVe
         for (uint32_t l : acquired) {
             if (held != l)
                 _edges.push_back({held, l, e.instr, t, must});
-            else if (strong && must.test(l))
+            else if (strong && must.test(l) && !isRecursiveMutex(l))
                 _self.push_back({e.instr, t, l});
             else if (strong && e.kind == SyncKind::LOCK && mustAll.test(l | sharedBit))
                 _self.push_back({e.instr, t, l});
@@ -256,4 +254,87 @@ std::vector<LockCycle> LockOrder::cycles(unsigned maxLen) const {
         dfs(s, s);
     }
     return found;
+}
+
+/*
+ * Handling recursive mutexes is interesting for C because there its done
+ * through pthread_mutex_t initializer (or its attributes)..meaning
+ * the recursive flag for operations.yaml can't differentiate between a
+ * recursive/non-recursive mutex. 
+ *
+ * ..not really a problem for CXX because for that we actually have std::recursive_mutex
+ * SO, its technically a matter of checking the mutex's attribute or initializer BUT
+ * the initializer varies between ABI
+ *
+ * on glibc, PTHREAD_RECURSIVE_MUTEX_INITIALIZER_NP is an i32 at operand 4 of the inner struct
+ * on osx, PTHREAD_RECURSIVE_MUTEX_INITIALIZER is a magic number 850045858 (0x32AAABA2)
+ *
+ * ..so thats not the only problem: we then have to consider pthread_mutex_init's attrs
+ * if PTHREAD_MUTEX_RECURSIVE is used for pthread_mutexattr_settype(attr, type)
+ * on glibc, the type is 1. on osx, type is 2 and you sort of gotta hope its a constantint
+*/
+bool LockOrder::isRecursiveMutex(uint32_t loc) const {
+    for (const SyncEvent &e : _events)
+        // trivial case of recursive key in yaml
+        if (e.kind == SyncKind::LOCK && e.strong && e.lockLocation == loc && e.op && e.op->recursive)
+            return true;
+
+    const llvm::Module *m = _p.getInstructions().empty() ? nullptr : _p.getInstructions()[0]->getModule();
+
+    bool darwin = m && llvm::Triple(m->getTargetTriple()).isOSDarwin();
+
+    // glibc: type 1, darwin: type is 2
+    const uint64_t kRecursiveType = darwin ? 2 : 1;
+
+    const PtsObj &obj = _pta.objs[_pta.locs[loc].objectId];
+    if (auto *gv = llvm::dyn_cast_or_null<llvm::GlobalVariable>(obj.site)) {
+        if (gv->hasDefinitiveInitializer()) {
+            if (auto *cs = llvm::dyn_cast<llvm::ConstantStruct>(gv->getInitializer())) {
+                if (darwin) {
+                    // darwin has a magic number as the first thing in the inner struct
+                    if (auto *sig = llvm::dyn_cast<llvm::ConstantInt>(cs->getOperand(0)))
+                        if (sig->getZExtValue() == 0x32AAABA2)
+                            return true;
+                } else if (auto *inner = llvm::dyn_cast<llvm::ConstantStruct>(cs->getOperand(0))) {
+                    if (inner->getNumOperands() > 4)
+                        if (auto *kind = llvm::dyn_cast<llvm::ConstantInt>(inner->getOperand(4)))
+                            if (kind->getZExtValue() == 1)
+                                return true;
+                }
+            }
+        }
+    }
+
+    const auto &insts = _p.getInstructions();
+
+    // so this gets a little weird because of pthread_mutex_init
+    // but since thats the only case among c, rust, cxx..
+    for (uint32_t i = 0; i < insts.size(); i++) {
+        auto *init = llvm::dyn_cast<llvm::CallBase>(insts[i]);
+        const llvm::Function *f = init ? init->getCalledFunction() : nullptr;
+
+        if (!f || f->getName() != "pthread_mutex_init" || init->arg_size() < 2)
+            continue;
+
+        if (!_pta.ptsOf(init->getArgOperand(0)).test(loc))
+            continue;
+
+        const llvm::SparseBitVector<> &attr = _pta.ptsOf(init->getArgOperand(1));
+
+        if (attr.empty())
+            continue;
+
+        for (uint32_t j = 0; j < insts.size(); j++) {
+            auto *set = llvm::dyn_cast<llvm::CallBase>(insts[j]);
+            const llvm::Function *g = set ? set->getCalledFunction() : nullptr;
+            if (!g || g->getName() != "pthread_mutexattr_settype" || set->arg_size() < 2)
+                continue;
+            if (!_pta.ptsOf(set->getArgOperand(0)).intersects(attr))
+                continue;
+            auto *type = llvm::dyn_cast<llvm::ConstantInt>(set->getArgOperand(1));
+            if (!type || type->getZExtValue() == kRecursiveType)
+                return true;
+        }
+    }
+    return false;
 }

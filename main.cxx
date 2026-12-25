@@ -81,7 +81,7 @@ int main(int argc, char** argv) {
 
     auto cycles = lo.cycles();
     // TODO: this is the least verbose atm..
-    WARN("deadlocks: {} ", lo.getNumDistinctCycles(cycles));
+    WARN("deadlocks: {} ", lo.getNumDistinctCycles(cycles) + lo.selfDeadlocks().size());
 
     MayRelations mr(analysis, _pts, res, memory, syncEvents, ls.getAccesses());
     mr.run();

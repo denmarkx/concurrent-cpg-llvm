@@ -47,6 +47,7 @@ private:
                   const llvm::SparseBitVector<> &must, const llvm::SparseBitVector<> &mustAll,
                   const llvm::SparseBitVector<> &released, const llvm::SparseBitVector<> &acquired,
                   bool strong);
+    bool isRecursiveMutex(uint32_t loc) const;
 
     const ProgramAnalysis &_p;
     const PointsToAnalysis &_pta;
