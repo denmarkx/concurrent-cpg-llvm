@@ -844,8 +844,8 @@ define internal noundef nonnull align 1 dereferenceable(1) ptr @"_ZNSt3__13getB8
 define internal void @"_ZZ4mainENK3$_1clEv"(ptr noundef nonnull align 1 dereferenceable(1) %0) #4 personality ptr @__gxx_personality_v0 {
   %2 = alloca %"class.std::__1::lock_guard", align 8
   %3 = alloca %"class.std::__1::lock_guard", align 8
-  %4 = call noundef ptr @_ZNSt3__110lock_guardINS_5mutexEEC1B8ne210108ERS1_(ptr noundef nonnull align 8 dereferenceable(8) %2, ptr noundef nonnull align 8 dereferenceable(64) @a)
-  %5 = invoke noundef ptr @_ZNSt3__110lock_guardINS_5mutexEEC1B8ne210108ERS1_(ptr noundef nonnull align 8 dereferenceable(8) %3, ptr noundef nonnull align 8 dereferenceable(64) @b)
+  %4 = call noundef ptr @_ZNSt3__110lock_guardINS_5mutexEEC1B8ne210108ERS1_(ptr noundef nonnull align 8 dereferenceable(8) %2, ptr noundef nonnull align 8 dereferenceable(64) @b)
+  %5 = invoke noundef ptr @_ZNSt3__110lock_guardINS_5mutexEEC1B8ne210108ERS1_(ptr noundef nonnull align 8 dereferenceable(8) %3, ptr noundef nonnull align 8 dereferenceable(64) @a)
           to label %6 unwind label %11
 
 6:                                                ; preds = %1
