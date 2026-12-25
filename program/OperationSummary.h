@@ -79,6 +79,7 @@ struct ArgRef {
     std::optional<int64_t> constant;
     bool closure = false;
     bool rest = false;
+    bool invoke = false;
     uint8_t param = 0;
 };
 

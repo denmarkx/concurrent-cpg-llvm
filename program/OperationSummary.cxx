@@ -101,7 +101,8 @@ std::optional<ArgRef> OperationIndex::parseArg(const YAML::Node &v) {
         r.rest = v["rest"].as<bool>();
     if (v["param"])
         r.param = v["param"].as<uint8_t>();
-
+    if (v["invoke"])
+        r.invoke = r.closure = v["invoke"].as<bool>();
     return r;
 }
 

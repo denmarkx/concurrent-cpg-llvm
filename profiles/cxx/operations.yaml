@@ -3,7 +3,7 @@
   handle_out: 0
   entry: {
     arg: 1,
-    closure: true
+    invoke: true
   }
   data: 1
 - symbol: std::thread::join
@@ -37,5 +37,5 @@
   object: 0
   entry: {
     arg: 1,
-    closure: true
+    invoke: true
   }
