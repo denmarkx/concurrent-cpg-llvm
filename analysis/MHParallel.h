@@ -13,9 +13,9 @@ public:
 
     void run();
     bool mhp(uint32_t a, uint32_t b) const;
+    bool mhpThreads(uint32_t ta, uint32_t a, uint32_t tb, uint32_t b) const;
 
 private:
-    bool mhpThreads(uint32_t ta, uint32_t a, uint32_t tb, uint32_t b) const;
     bool overlapsChild(uint32_t instrId, uint32_t child) const;
     bool hasJoinedBeforeSpawn(uint32_t a, uint32_t b) const;
     uint32_t getChildOnPath(uint32_t a, uint32_t b) const;

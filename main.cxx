@@ -76,7 +76,7 @@ int main(int argc, char** argv) {
 
     findViolations(analysis, _pts, ls.getAccesses(), memory, syncEvents, mhp, sharedObjs);
 
-    LockOrder lo(analysis, _pts, res, syncEvents, ls);
+    LockOrder lo(analysis, _pts, res, syncEvents, ls, mhp);
     lo.collect();
 
     auto cycles = lo.cycles();
