@@ -1,4 +1,5 @@
 #include "analysis/AtomicCandidates.h"
+#include "analysis/LockOrder.h"
 #include "analysis/Lockset.h"
 #include "analysis/MemoryModel.h"
 #include "analysis/MemoryModelRelations.h"
@@ -16,6 +17,7 @@
 #include "subgraph/ControlFlowGraph.h"
 #include "graph/base/NodeManager.h"
 #include "subgraph/SubgraphManager.h"
+#include "util/Debug.h"
 #include "llvm/ADT/BitVector.h"
 #include "llvm/IR/LegacyPassManager.h"
 #include "llvm/IRReader/IRReader.h"
@@ -23,11 +25,11 @@
 #include "llvm/IR/LLVMContext.h"
 #include <memory>
 
-int main() {
+int main(int argc, char** argv) {
     llvm::LLVMContext ctx;
     llvm::SMDiagnostic error;
     
-    std::unique_ptr<llvm::Module> module = llvm::parseIRFile("files/rust_mutex.ll", error, ctx);
+    std::unique_ptr<llvm::Module> module = llvm::parseIRFile("files/" + std::string(argv[1]) + ".ll", error, ctx);
 
     if (!module) {
         error.print("", llvm::errs());
@@ -42,7 +44,7 @@ int main() {
     // PM.add(new ControlFlowGraph(*nodeMgr, *subgraphMgr));
     PM.run(*module);
 
-    OperationIndex index("profiles/rust");
+    OperationIndex index("profiles/rust,profiles/cxx,profiles/posix");
 
     inlineAtomicHelpers(*module, index);
 
@@ -73,6 +75,13 @@ int main() {
     findRaces(analysis, _pts, ls.getAccesses(), memory, mhp, sharedObjs);
 
     findViolations(analysis, _pts, ls.getAccesses(), memory, syncEvents, mhp, sharedObjs);
+
+    LockOrder lo(analysis, _pts, res, syncEvents, ls);
+    lo.collect();
+
+    auto cycles = lo.cycles();
+    // TODO: this is the least verbose atm..
+    WARN("deadlocks: {} ", lo.getNumDistinctCycles(cycles));
 
     MayRelations mr(analysis, _pts, res, memory, syncEvents, ls.getAccesses());
     mr.run();

@@ -426,3 +426,15 @@ void Lockset::buildAccesses() {
 const Accesses& Lockset::getAccesses() const {
     return _acc;
 }
+
+static const llvm::SparseBitVector<> kNoLocks;
+
+const llvm::SparseBitVector<> &Lockset::getMustAt(uint32_t instrId) const {
+    auto it = _stateBeforeInstr.find(instrId);
+    return it == _stateBeforeInstr.end() ? kNoLocks : it->second.must.s;
+}
+
+const llvm::SparseBitVector<> &Lockset::getMayAt(uint32_t instrId) const {
+    auto it = _stateBeforeInstr.find(instrId);
+    return it == _stateBeforeInstr.end() ? kNoLocks : it->second.may.s;
+}
