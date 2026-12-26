@@ -27,11 +27,11 @@ public:
             GraphNode &arg = nodeMgr->getOrCreateNode(*(inst->arg_begin() + i));
             _arguments.push_back(&arg);
 
-            addEdge(arg, EdgeType::ARGUMENT);
+            addEdge(arg, EdgeType::ARGUMENT, {{EdgeProperty::ARGUMENT_INDEX, std::to_string(i)}});
             arg.addProperty(NodeProperty::ARGUMENT_IDX, std::to_string(i));
 
             // Connection to parameter..if we can:
-            if (callee) {
+            if (callee && i < callee->arg_size()) {
                 ParameterNode &parameter = nodeMgr->getOrCreateNode<ParameterNode>(callee->getArg(i));
                 arg.addEdge(parameter, EdgeType::ARGUMENT_TO);
             }

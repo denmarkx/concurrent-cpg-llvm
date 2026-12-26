@@ -159,6 +159,7 @@ enum NodeProperty {
 
 enum EdgeProperty {
     PHI_BLOCK,
+    ARGUMENT_INDEX,
 
     // CFG:
     CFG_TYPE,
@@ -240,6 +241,7 @@ constexpr std::string_view node_property_string(NodeProperty prop) {
 constexpr std::string_view edge_property_string(EdgeProperty prop) {
     switch(prop) {
         case EdgeProperty::PHI_BLOCK: return "phi_block";
+        case EdgeProperty::ARGUMENT_INDEX: return "argument_index";
         case EdgeProperty::CFG_TYPE: return "cfg_type";
         default: return "Unknown";
     }

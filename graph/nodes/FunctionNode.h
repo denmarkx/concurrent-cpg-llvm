@@ -52,6 +52,7 @@ public:
                     else if ((unsigned int)(llvm::AllocFnKind::Realloc & kind) > 0) {
                         addProperty(NodeProperty::ALLOC_KIND, std::string_view("realloc"));
                     }
+                    break;
                 }
 
                 case llvm::Attribute::AttrKind::Hot:
@@ -60,6 +61,7 @@ public:
                         attr.getKindAsEnum() == llvm::Attribute::AttrKind::Hot ? "hot" : "cold"
                     );
                     addProperty(NodeProperty::PATH_TYPE, pathType);
+                    break;
                 }
                 default: break;
             }
@@ -79,7 +81,7 @@ public:
      * Will assert if i is out of range.
     */
     const ParameterNode& getParameter(unsigned int i) const {
-        assert(i >= _parameters.size() && "FunctionNode::getParameter: index out of range.");
+        assert(i < _parameters.size() && "FunctionNode::getParameter: index out of range.");
         return *_parameters[i];
     }
 
