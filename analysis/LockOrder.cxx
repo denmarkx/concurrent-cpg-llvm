@@ -148,7 +148,7 @@ bool LockOrder::expandAtCallSites(const SyncEvent &e) {
             if (lockedParameter(u) == q && dt.dominates(oi, ui) && dt.dominates(ui, at))
                 unlocked = true;
             else if ((u.locations.empty() || u.locations.intersects(lockLocs)) &&
-                llvm::isPotentiallyReachable(oi, ui, nullptr, &dt),
+                llvm::isPotentiallyReachable(oi, ui, nullptr, &dt) &&
                 llvm::isPotentiallyReachable(ui, at, nullptr, &dt))
                 maybe = true;
         }
