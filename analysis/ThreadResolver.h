@@ -6,6 +6,7 @@
 #include "program/CallGraph.h"
 #include "andersen/PointsToAnalysis.h"
 #include "llvm/ADT/SparseBitVector.h"
+#include "llvm/IR/Instruction.h"
 #include "analysis/ThreadLoopAnalysisStruct.h"
 
 #include <vector>
@@ -124,6 +125,7 @@ private:
 
     unsigned int getWritersOf(uint32_t loc) const;
     bool isBarrierOnEveryPath(const llvm::Instruction *site, llvm::ArrayRef<llvm::BasicBlock*> barrier) const;
+    bool isHandleMutated(const Thread &t, const llvm::Instruction *spawn, const llvm::Instruction *join) const;
 
     void buildCallGraph();
     void discover();

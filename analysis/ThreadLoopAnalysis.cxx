@@ -2,6 +2,7 @@
 #include "analysis/SyncModel.h"
 #include "program/OperationSummary.h"
 #include "util/Debug.h"
+#include "llvm/ADT/BitVector.h"
 #include "llvm/Analysis/InlineCost.h"
 #include "llvm/Analysis/LoopInfo.h"
 #include "llvm/Analysis/ScalarEvolution.h"
@@ -10,6 +11,8 @@
 #include "llvm/Analysis/AssumptionCache.h"
 #include "llvm/IR/BasicBlock.h"
 #include "llvm/IR/Dominators.h"
+#include "llvm/IR/IntrinsicInst.h"
+#include "llvm/Analysis/CFG.h"
 
 /*
  * Once the join loop exits, all instances are joined if
@@ -109,6 +112,8 @@ void ThreadResolver::resolveJoin(Thread &t) {
                 INFO("handle = {}", *handle);
             }
 
+            // handle =   %15 = getelementptr inbounds [4 x ptr], ptr %1, i64 0, i64 %14
+
             other = handle && handle->getType()->isPointerTy() ?
                 llvm::dyn_cast<llvm::SCEVAddRecExpr>(se.getSCEV(const_cast<llvm::Value*>(handle))) : nullptr;
 
@@ -120,8 +125,8 @@ void ThreadResolver::resolveJoin(Thread &t) {
                 !other->getStepRecurrence(se)->isZero();
         }
 
-        // TODO: at this point, we need to check if someone interacts with the handle's locations
-        //       at any point between the spawn and join
+        if (isValid)
+            isValid = !isHandleMutated(t, scs, joinCS);
 
         if (isValid) {
             INFO("valid. barrier size = {}", barrier.size());
@@ -155,4 +160,91 @@ bool ThreadResolver::isBarrierOnEveryPath(const llvm::Instruction *site, llvm::A
     }
 
     return true;
+}
+
+/*
+ * T if a store, memcpy, memset, memmove, no-op decl call mutates the handle locations
+ * only between a spawn and join instr.
+*/
+bool ThreadResolver::isHandleMutated(const Thread &t, const llvm::Instruction *spawn, const llvm::Instruction *join) const {
+    const auto &insts = _p.getInstructions();
+    const llvm::Function *sf = spawn->getFunction();
+    uint32_t sfId = _p.getFuncId(sf);
+    uint32_t spawnId = _p.getInstrId(spawn);
+    uint32_t joinId = _p.getInstrId(join);
+
+    // funcs that might run between spawn and join
+    llvm::BitVector between(_p.getFunctions().size());
+    llvm::SmallVector<uint32_t, 16> work;
+
+    for (const CallEdge &e : _callGraph.edgesFrom(sfId)) {
+        if (e.viaPrimitive || e.site == spawnId || e.site == joinId || between.test(e.callee))
+            continue;
+
+        const llvm::Instruction *c = insts[e.site];
+        if (llvm::isPotentiallyReachable(spawn, c) && llvm::isPotentiallyReachable(c, join)) {
+            between.set(e.callee);
+            work.push_back(e.callee);
+        }
+    }
+
+    // the same goes for threads that might be between spawn and join
+    // but we don't really need to go down the cfg for this one
+    for (const Thread &x : _threads) {
+        if (x.id != t.parent) {
+            for (uint32_t f=0; f < x.exec.size(); f++) {
+                if (x.exec[f] != Count::Zero && !between.test(f)) {
+                    between.set(f);
+                    work.push_back(f);
+                }
+            }
+        }
+    }
+
+    // but we have to prune:
+    while (!work.empty()) {
+        uint32_t f = work.pop_back_val();
+        for (const CallEdge &e : _callGraph.edgesFrom(f)) {
+            if (!e.viaPrimitive && !between.test(e.callee)) {
+                between.set(e.callee);
+                work.push_back(e.callee);
+            }
+        }
+    }
+
+    for (uint32_t i = 0; i < insts.size(); i++) {
+        const llvm::Instruction *I = insts[i];
+        if (I == join || _s.lookup(*I->getFunction()))
+            continue;
+
+        uint32_t fn = _p.getFunctionByInstrId(i);
+
+        // ignore instrs that arent found between spawn/join
+        if (fn == sfId ? !(llvm::isPotentiallyReachable(spawn, I) && llvm::isPotentiallyReachable(I, join)) : !between.test(fn))
+            continue;
+
+        llvm::SmallVector<const llvm::Value *, 4> written;
+        if (auto *store = llvm::dyn_cast<llvm::StoreInst>(I))
+            written.push_back(store->getPointerOperand());
+        else if (auto *mem = llvm::dyn_cast<llvm::MemIntrinsic>(I))
+            written.push_back(mem->getRawDest());
+        else if (auto *cs = llvm::dyn_cast<llvm::CallBase>(I)) {
+            const llvm::Function *callee = cs->getCalledFunction();
+            if (!callee || !callee->isDeclaration() || callee->isIntrinsic() || _s.lookup(*callee) ||
+                callee->onlyReadsMemory())
+                continue;
+            for (const llvm::Use &a : cs->args())
+                if (a->getType()->isPointerTy() && !cs->onlyReadsMemory(a.getOperandNo()))
+                    written.push_back(a.get());
+        }
+
+        if (written.empty())
+            continue;
+
+        for (const llvm::Value *w : written)
+            if (_pta.ptsOf(w).intersects(t.handleLocs))
+                return true;
+    }
+
+    return false;
 }
