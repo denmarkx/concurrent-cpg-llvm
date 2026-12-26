@@ -47,6 +47,7 @@ set(SOURCES
     analysis/SharedObjects.cxx
     analysis/AnalysisRun.cxx
     program/ModuleLoader.cxx
+    analysis/LockOrder.cxx
 )
 
 add_library(CCPG_A STATIC ${SOURCES})

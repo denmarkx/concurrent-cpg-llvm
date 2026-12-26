@@ -64,6 +64,9 @@ public:
 
     const Accesses& getAccesses() const;
 
+    const llvm::SparseBitVector<> &getMustAt(uint32_t instrId) const;
+    const llvm::SparseBitVector<> &getMayAt(uint32_t instrId) const;
+
 private:
     void buildAccesses();
     void collect(uint32_t funcId, LockSummary &s, llvm::SparseBitVector<> &strongUnlocks) const;

@@ -43,6 +43,12 @@ int main(int argc, char** argv) {
         else 
             WARN("ATOMICITY [Flags={}]: {}", x.flags, x.where);
 
+    for (const auto &x : run.deadlocks())
+        if (x.ffi)
+            WARN("ATOMICITY [Flags={}, FFI]: {}", x.flags, x.where);
+        else 
+            WARN("ATOMICITY [Flags={}]: {}", x.flags, x.where);
+
     // MayRelations mr(analysis, _pts, res, memory, syncEvents, ls.getAccesses());
     // mr.run();
 

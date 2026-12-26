@@ -19,6 +19,13 @@
   event: try_lock
   object: 0
   success: nonzero
+- symbol: std::recursive_mutex::lock
+  event: lock
+  object: 0
+  recursive: true
+- symbol: std::recursive_mutex::unlock
+  event: unlock
+  object: 0
 - symbol: std::condition_variable::wait
   event: unlock
   object: 0

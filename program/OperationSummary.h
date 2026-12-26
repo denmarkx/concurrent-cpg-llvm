@@ -2,11 +2,16 @@
 
 #include "program/OperationKey.h"
 #include "program/ProgramAnalysis.h"
+#include "llvm/ADT/APInt.h"
 #include "llvm/ADT/DenseMap.h"
 #include "llvm/ADT/StringMap.h"
+#include "llvm/IR/DataLayout.h"
 #include "llvm/IR/Function.h"
 #include "llvm/ADT/StringSwitch.h"
+#include "llvm/IR/InstIterator.h"
 #include "llvm/IR/InstrTypes.h"
+#include "llvm/IR/Instructions.h"
+#include "llvm/IR/IntrinsicInst.h"
 #include "llvm/Support/Regex.h"
 #include <array>
 #include <bitset>
@@ -146,7 +151,8 @@ public:
     bool promoteWrappers(const ProgramAnalysis &_p);
 
     const llvm::CallBase* findSinglePrimitive(const llvm::Function &f) const;
-    const bool remapParameters(const llvm::CallBase &inner, ArgRef &r);
+    const bool remapParameters(const llvm::CallBase &inner, ArgRef &r, bool &throughMemory);
+    bool isOnlyForward(const llvm::Function &f, const llvm::CallBase &inner);
 
     Language getLanguageOfSymbol(const llvm::Function &f) const;
     const DemangledKey& getSymbolKey(const llvm::Function &f) const;
@@ -212,6 +218,51 @@ private:
     mutable llvm::DenseMap<const llvm::Function*, Language> _languages;
 };
 
+/*
+ * Sort of another preliminary to wrappers, a function is a wrapper if forwarding is all it does.
+*/
+inline bool isOnlyForward(const llvm::Function &f, const llvm::CallBase &inner) {
+    llvm::SmallPtrSet<const llvm::Value *, 16> operands;
+    llvm::SmallVector<const llvm::Value *, 8> work(inner.arg_begin(), inner.arg_end());
+
+    while (!work.empty()) {
+        const llvm::Value *v = work.pop_back_val();
+
+        if (!operands.insert(v).second)
+            continue;
+    
+        if (auto *i = llvm::dyn_cast<llvm::Instruction>(v);
+            i && (llvm::isa<llvm::GetElementPtrInst>(i) || llvm::isa<llvm::CastInst>(i) ||
+                  llvm::isa<llvm::LoadInst>(i)))
+            for (const llvm::Use &u : i->operands())
+                work.push_back(u.get());
+    }
+
+    llvm::SmallPtrSet<const llvm::BasicBlock *, 8> unwind;
+    for (const llvm::BasicBlock &b : f)
+        if (b.isLandingPad())
+            for (const llvm::BasicBlock *d : llvm::depth_first(&b))
+                unwind.insert(d);
+
+    for (const llvm::Instruction &i : llvm::instructions(f)) {
+        if (&i == &inner || unwind.contains(i.getParent()) || operands.contains(&i))
+            continue;
+
+        if (i.isTerminator() || llvm::isa<llvm::DbgInfoIntrinsic>(i) || i.isLifetimeStartOrEnd())
+            continue;
+
+        if (auto *st = llvm::dyn_cast<llvm::StoreInst>(&i);
+            st && llvm::isa<llvm::Argument>(st->getValueOperand()->stripPointerCasts()))
+            continue;
+
+        if (llvm::isa<llvm::GetElementPtrInst>(i) || llvm::isa<llvm::CastInst>(i))
+            continue;
+        return false;
+    }
+    return true;
+}
+
+
 inline bool promoteWrappers(OperationIndex &index, const ProgramAnalysis &_p) {
     bool changed = false;
     bool again = true;
@@ -235,10 +286,16 @@ inline bool promoteWrappers(OperationIndex &index, const ProgramAnalysis &_p) {
                 x.generic = index.match(*inner->getCalledFunction()).generic;
 
             bool valid = true;
+            bool throughMemory = false;
+
             for (std::optional<ArgRef> &r : x.roles) {
                 if (r)
-                    valid = valid && index.remapParameters(*inner, *r);
+                    valid = valid && index.remapParameters(*inner, *r, throughMemory);
             }
+
+            // so if an operand is found through a field that makes f a wrapper only if
+            // forwarding is the only thing it actually does:
+            valid = valid && (!throughMemory || isOnlyForward(f, *inner));
 
             if (!valid)
                 continue;
@@ -282,4 +339,10 @@ inline ExceptionPolicy getExceptionPolicyFromStr(std::string &str) {
         .Case("unwind", ExceptionPolicy::UNWIND)
         .Case("terminate", ExceptionPolicy::TERMINATE)
         .Default(ExceptionPolicy::NONE);
+}
+
+inline int64_t getOffsetFrom(const llvm::DataLayout &layout, const llvm::Value *p, const llvm::Value *&base) {
+    llvm::APInt offset(layout.getIndexTypeSizeInBits(p->getType()), 0);
+    base = p->stripAndAccumulateConstantOffsets(layout, offset, true);
+    return offset.getSExtValue();
 }

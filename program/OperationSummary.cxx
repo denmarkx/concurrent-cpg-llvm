@@ -9,6 +9,7 @@
 #include "llvm/IR/InstrTypes.h"
 #include "llvm/ADT/StringExtras.h"
 #include "llvm/IR/Instruction.h"
+#include "llvm/IR/Instructions.h"
 
 #include <optional>
 
@@ -201,18 +202,57 @@ const llvm::CallBase* OperationIndex::findSinglePrimitive(const llvm::Function &
 /*
  * Rewrites one operand of an inner call as an operand of the wrapper.
 */
-const bool OperationIndex::remapParameters(const llvm::CallBase &inner, ArgRef &r) {
+const bool OperationIndex::remapParameters(const llvm::CallBase &inner, ArgRef &r, bool &throughMemory) {
     if (r.index >= inner.arg_size())
+         return false;
+ 
+    const llvm::Value *op = inner.getArgOperand(r.index)->stripPointerCasts();
+    if (auto *arg = llvm::dyn_cast<llvm::Argument>(op)) {
+        r.index = arg->getArgNo();
+        return true;
+    }
+
+    auto *load = llvm::dyn_cast<llvm::LoadInst>(op);
+    if (!load || r.deref || !load->getType()->isPointerTy())
+         return false;
+ 
+    const llvm::DataLayout &dl = inner.getModule()->getDataLayout();
+    const llvm::Value *base = nullptr;
+    int64_t off = getOffsetFrom(dl, load->getPointerOperand(), base);
+
+    // param stored to same addr:
+    const llvm::Argument *stored = nullptr;
+    unsigned stores = 0;
+    for (const llvm::Instruction &i : llvm::instructions(*inner.getFunction())) {
+        auto *st = llvm::dyn_cast<llvm::StoreInst>(&i);
+        if (!st)
+            continue;
+
+        const llvm::Value *b = nullptr;
+
+        if (getOffsetFrom(dl, st->getPointerOperand(), b) != off || b != base)
+            continue;
+
+        stores++;
+        stored = llvm::dyn_cast<llvm::Argument>(st->getValueOperand()->stripPointerCasts());
+    }
+
+    if (stores == 1 && stored) {
+        r.index = stored->getArgNo();
+        throughMemory = true;
+        return true;
+    }
+
+    if (stores != 0)
         return false;
 
-    auto *arg = llvm::dyn_cast<llvm::Argument>(
-        inner.getArgOperand(r.index)->stripPointerCasts()
-    );
-    if (!arg)
-        return false;
-
-    r.index = arg->getArgNo();
-    return true;
+    if (auto *arg = llvm::dyn_cast<llvm::Argument>(base); arg && off >= 0) {
+        r.index = arg->getArgNo();
+        r.deref = uint32_t(off);
+        throughMemory = true;
+        return true;
+    }
+    return false;
 }
 
 bool OperationIndex::isInlineHelper(const llvm::Function &f) const {
