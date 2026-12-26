@@ -1,7 +1,7 @@
 #include "analysis/AnalysisRun.h"
-#include "analysis/MemoryModelRelations.h"
 #include "parsing/GraphParserPass.h"
 #include "parsing/Neo4jBuilder.h"
+#include "program/ModuleLoader.h"
 #include "graph/base/NodeManager.h"
 #include "subgraph/SubgraphManager.h"
 #include "util/Debug.h"
@@ -9,13 +9,12 @@
 #include "llvm/IRReader/IRReader.h"
 #include "llvm/Support/SourceMgr.h"
 #include "llvm/IR/LLVMContext.h"
-#include <memory>
 
-int main() {
+int main(int argc, char** argv) {
     llvm::LLVMContext ctx;
     llvm::SMDiagnostic error;
     
-    std::unique_ptr<llvm::Module> module = llvm::parseIRFile("files/sem_test.ll", error, ctx);
+    auto module = loadModules(argv[1], ctx);
 
     if (!module) {
         error.print("", llvm::errs());
