@@ -156,6 +156,15 @@ private:
 
   llvm::SmallVector<const llvm::Function*, 2> getNamedClosureRoutines(const llvm::Function&) const;
 
+  enum class CallableType : uint8_t {
+    NONE,
+    FUNCTION,
+    OBJECT,
+    MEMBER
+  };
+  CallableType getCallableType(const llvm::CallBase *cs, const Operation &p, const llvm::Function &callee) const;
+  llvm::SmallVector<const llvm::Function*, 4> getVirtualTargets(const llvm::Value *memPtr, llvm::StringRef cls) const;
+
   struct IntOrigin {
     llvm::SmallSetVector<const llvm::Value*, 4> ptrs;
     bool unknown = false;

@@ -915,6 +915,20 @@ void Andersen::intOrigin(const Value *v, IntOrigin &out, DenseSet<const Value *>
   if (isa<ConstantInt>(v) || isa<UndefValue>(v) || isa<ConstantPointerNull>(v))
     return;
 
+  // handle aggregate of ints
+  // because c++ mem ptrs are stored in something like:
+  // constant { i64 ptrtoint (ptr @f to i64), i64 0}
+  // ptrtoint and inttoptr are really becoming a bother
+  if (const auto *agg = dyn_cast<ConstantAggregate>(v)) {
+    for (const Use &u : agg->operands()) {
+      intOrigin(u.get(), out, seen);
+    }
+    return;
+  }
+
+  if (isa<ConstantDataSequential>(v) || isa<ConstantAggregateZero>(v))
+    return;
+
   if (const auto *ce = dyn_cast<ConstantExpr>(v)) {
     if (ce->getOpcode() == Instruction::PtrToInt) {
       out.ptrs.insert(ce->getOperand(0));

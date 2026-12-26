@@ -6,6 +6,7 @@
 - symbol: pthread_join
   event: thread_join
   handle_in: 0
+  retval_out: 1
 - symbol: pthread_exit
   event: thread_exit
   value: 0

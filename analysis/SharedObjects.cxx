@@ -51,6 +51,15 @@ llvm::BitVector computeSharedObjects(const ProgramAnalysis &p,
         if (const std::optional<ArgRef> &d = (*e.op)[Role::DATA]; d && d->index < cb->arg_size())
             for (uint32_t l : pta.ptsOf(cb->getArgOperand(d->index)))
                 reach(l);
+
+        // invoke spawns:
+        if (const std::optional<ArgRef> &en = (*e.op)[Role::ENTRY]; en && en->invoke) {
+            for (unsigned int a=en->index+1; a < cb->arg_size(); a++) {
+                if (cb->getArgOperand(a)->getType()->isPointerTy())
+                    for (uint32_t l : pta.ptsOf(cb->getArgOperand(a)))
+                        reach(l);
+            }
+        }
     }
 
     while (!work.empty()) {

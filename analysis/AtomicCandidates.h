@@ -23,6 +23,8 @@ struct AtomicCandidate {
     uint32_t first;
     uint32_t second;
     uint32_t other;
+    bool split = false;
+    llvm::SparseBitVector<> released;
 };
 
 struct Region {
@@ -31,6 +33,8 @@ struct Region {
     uint32_t location;
     bool firstIsWrite;
     bool secondIsWrite;
+    bool split = false;
+    llvm::SparseBitVector<> released;
 };
 
 /*
@@ -60,6 +64,67 @@ inline bool checkCallMaySync(const ProgramAnalysis &p, const std::vector<SyncEve
     }
 
     return false;
+}
+
+inline bool isOnlyLocksBetween(const ProgramAnalysis &p, const std::vector<SyncEvent>& events, 
+    uint32_t a, uint32_t b, llvm::SparseBitVector<> &released) {
+
+    // instructions on a path from a->b
+    llvm::DenseMap<uint32_t, llvm::SmallVector<uint32_t, 2>> preds;
+    llvm::SparseBitVector<> seen;
+    std::deque<uint32_t> q;
+    q.push_back(a);
+    seen.set(a);
+    while (!q.empty()) {
+        uint32_t i = q.front();
+        q.pop_front();
+        if (i == b && i != a)
+            continue;
+        p.forEachSuccessor(i, [&](uint32_t n) {
+            preds[n].push_back(i);
+            if (!seen.test_and_set(n))
+                return;
+            q.push_back(n);
+        });
+    }
+
+    if (!seen.test(b))
+        return false;
+
+    llvm::SparseBitVector<> between;
+    q.push_back(b);
+    while (!q.empty()) {
+        uint32_t i = q.front();
+        q.pop_front();
+        for (uint32_t pr : preds.lookup(i))
+            if (pr != a && between.test_and_set(pr))
+                q.push_back(pr);
+    }
+
+    // check for the locks in betwene
+    bool sawLock = false;
+    for (uint32_t i : between) {
+        for (const SyncEvent &e : getEventsAt(events, i)) {
+            if (e.kind == SyncKind::UNLOCK) {
+                for (uint32_t l : e.locations)
+                    released.set(l & ~sharedBit);
+                sawLock = true;
+            } else if (e.kind == SyncKind::LOCK || e.kind == SyncKind::TRYLOCK || e.kind == SyncKind::RDLOCK) {
+                sawLock = true;
+            } else {
+                return false;
+            }
+        }
+
+        if (getEventsAt(events, i).empty())
+            if (auto *cb = llvm::dyn_cast<llvm::CallBase>(p.getInstructions()[i]); cb && !llvm::isa<llvm::IntrinsicInst>(cb)) {
+                llvm::SmallPtrSet<const llvm::Function*, 8> work;
+                if (checkCallMaySync(p, events, cb->getCalledFunction(), 4, work))
+                    return false;
+            }
+    }
+
+    return sawLock && !released.empty();
 }
 
 inline bool noSyncBetween(const ProgramAnalysis &p, const std::vector<SyncEvent>& events, uint32_t a, uint32_t b) {
@@ -154,18 +219,40 @@ inline std::vector<Region> getRegions(const ProgramAnalysis &p, const Accesses &
                 }
                 if (p.getFunctionByInstrId(a.instr) != p.getFunctionByInstrId(b.instr))
                     continue;
-                if (!noSyncBetween(p, events, a.instr, b.instr) || !dependsOn(p, b.instr, a.instr))
+                if (!dependsOn(p, b.instr, a.instr))
                     continue;
+
+                llvm::SparseBitVector<> released;
+                bool split = false;
+
+                if (!noSyncBetween(p, events, a.instr, b.instr)) {
+                    // only a stale val written back:
+                    if (a.isWrite || !b.isWrite || !isOnlyLocksBetween(p, events, a.instr, b.instr, released))
+                        continue;
+
+                    bool check = llvm::any_of(idx, [&](uint32_t k) {
+                        const Access &r2 = acc[k];
+                        return r2.isRead && r2.instr != a.instr && r2.instr != b.instr &&
+                               r2.locations == a.locations &&
+                               p.getFunctionByInstrId(r2.instr) == p.getFunctionByInstrId(b.instr) &&
+                               noSyncBetween(p, events, r2.instr, b.instr) && dependsOn(p, b.instr, r2.instr);
+                    });
+                    if (check)
+                        continue;
+                    split = true;
+                }
 
                 auto *cxhg = llvm::dyn_cast<llvm::AtomicCmpXchgInst>(p.getInstructions()[b.instr]);
                 if (cxhg && cxhg->getCompareOperand()->stripPointerCasts() == p.getInstructions()[a.instr])
                     continue;
 
-                out.push_back({a.instr, b.instr, static_cast<uint32_t>(a.locations.find_first()), a.isWrite, b.isWrite});
+                Region r{a.instr, b.instr, static_cast<uint32_t>(a.locations.find_first()), a.isWrite, b.isWrite};
+                r.split = split;
+                r.released = released;
+                out.push_back(r);
             }
         }
     }
-
     return out;
 }
 
@@ -212,6 +299,11 @@ inline std::vector<AtomicCandidate> findViolations(const ProgramAnalysis &p, con
             
             llvm::SparseBitVector<> region = first->heldBefore;
             region &= second->heldBefore;
+            for (uint32_t l : r.released) {
+                region.reset(l);
+                region.reset(l | sharedBit);
+            }
+
             if (excludes(region, x.heldBefore))
                 continue;
 
@@ -219,7 +311,7 @@ inline std::vector<AtomicCandidate> findViolations(const ProgramAnalysis &p, con
                 llvm::errs() << "-- new atomic candidate --\n";
                 llvm::errs() << "\t" << *p.getInstructions()[r.first] << "\n";
                 llvm::errs() << "\t" << *p.getInstructions()[r.second] << "\n";
-                out.push_back({r.first, r.second, x.instr});
+                out.push_back({r.first, r.second, x.instr, r.split, r.released});
             }
         }
     }

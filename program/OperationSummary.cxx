@@ -102,7 +102,8 @@ std::optional<ArgRef> OperationIndex::parseArg(const YAML::Node &v) {
         r.rest = v["rest"].as<bool>();
     if (v["param"])
         r.param = v["param"].as<uint8_t>();
-
+    if (v["invoke"])
+        r.invoke = r.closure = v["invoke"].as<bool>();
     return r;
 }
 
@@ -174,7 +175,7 @@ static llvm::StringRef getSymbolName(const llvm::Function &f) {
 const Operation* OperationIndex::lookup(const llvm::Function &f) const {
     auto x = match(f).row;
     if (x != nullptr) {
-        llvm::errs() << x->symbol << "\n";
+        // llvm::errs() << x->symbol << "\n";
     }
     return x;
 }

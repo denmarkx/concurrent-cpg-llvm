@@ -246,6 +246,9 @@ void ThreadResolver::resolveStrong() {
                 break;
             }
         }
+
+        if (!t.fullJoin && t.m == Count::W)
+            resolveJoin(t);
     }
 }
 
@@ -384,10 +387,6 @@ bool ThreadResolver::isFullJoin(const Thread &t, uint32_t join) const {
         return false;
     }
 
-    // join can have one location written
-    if (getWritersOf(j->locations.find_first()) != 1)
-        return false;
-
     // the join must also be in the spawn's function and post-dominates the spawn
     uint32_t f = _p.getFunctionByInstrId(join);
     if (f != _p.getFunctionByInstrId(t.site))
@@ -395,6 +394,10 @@ bool ThreadResolver::isFullJoin(const Thread &t, uint32_t join) const {
 
     const llvm::Instruction *joinInstr = _p.getInstructions()[join];
     const llvm::Instruction *siteInstr = _p.getInstructions()[t.site];
+
+    if (isHandleMutated(t, siteInstr, joinInstr))
+        return false;
+
     if (joinInstr->getParent() == siteInstr->getParent())
         return join > t.site;
 

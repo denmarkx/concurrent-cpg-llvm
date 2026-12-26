@@ -103,6 +103,57 @@ static bool typeContainsPointer(const Type *t) {
   return false;
 }
 
+// note: base here refers to a super obj
+static std::optional<int64_t> getBaseOffset(const Module &m, StringRef derived, StringRef base) {
+  if (derived == base)
+    return 0;
+  
+  auto isNamed = [](const Type *t, StringRef cls) {
+    const auto *st = dyn_cast<StructType>(t);
+    if (!st || !st->hasName())
+      return false;
+    StringRef n = st->getName();
+    n.consume_back(".base");
+    return n == ("struct." + cls).str() || n == ("class." + cls).str();
+  };
+
+  std::function<std::optional<int64_t>(const StructType *)> find = [&](const StructType *st) -> std::optional<int64_t> {
+    const StructLayout *sl = m.getDataLayout().getStructLayout(const_cast<StructType *>(st));
+    for (unsigned k = 0; k < st->getNumElements(); k++) {
+      const Type *e = st->getElementType(k);
+      if (isNamed(e, base))
+        return int64_t(sl->getElementOffset(k));
+      if (const auto *es = dyn_cast<StructType>(e); es && !es->isOpaque())
+        if (std::optional<int64_t> in = find(es))
+          return int64_t(sl->getElementOffset(k)) + *in;
+    }
+    return std::nullopt;
+  };
+
+  for (const StructType *st : m.getIdentifiedStructTypes())
+    if (isNamed(st, derived) && !st->getName().ends_with(".base") && !st->isOpaque())
+      return find(st);
+  return std::nullopt;
+}
+
+static std::optional<std::pair<uint64_t, int64_t>> getMemberPtrWords(const Value *memPtr) {
+  const Value *base = memPtr->stripPointerCasts();
+
+  std::optional<std::pair<uint64_t, int64_t>> words;
+
+  for (const User *u : base->users())
+    if (const auto *st = dyn_cast<StoreInst>(u); st && st->getPointerOperand() == base)
+      if (const auto *cs = dyn_cast<ConstantStruct>(st->getValueOperand()); cs && cs->getNumOperands() == 2)
+        if (const auto *adj = dyn_cast<ConstantInt>(cs->getOperand(1))) {
+          uint64_t ptr = 0;
+          if (const auto *ci = dyn_cast<ConstantInt>(cs->getOperand(0)))
+            ptr = ci->getZExtValue();
+          words = {ptr, adj->getSExtValue()};
+        }
+
+  return words;
+}
+
 bool Andersen::isKnownExternal(StringRef name) {
   const char *n = name.data();
   return lookupName(noopFuncs, n) || lookupName(mallocFuncs, n) ||
@@ -258,8 +309,31 @@ bool Andersen::addConstraintForPrimitive(const CallBase *cs, const Function *f) 
       unsigned int idx = spawnSites.size();
       SpawnSite site{cs, p, AndersNodeFactory::InvalidIndex, {}, {}};
 
+      // arguments after a callable are forwarded by ref and bind by callable's kind
+      // f(args) is just normal arg -> param map
+      // f.method()(args) obj itself is self, rest is maps to params
+      // (obj->*f)(...) same as above
+      const std::optional<ArgRef> &entryRole = (*p)[Role::ENTRY];
+      CallableType kind = entryRole && entryRole->invoke ? getCallableType(cs, *p, *f) : CallableType::NONE;
+      if (kind != CallableType::NONE) {
+        unsigned firstParam = 0;
+        if (kind == CallableType::OBJECT) {
+          NodeIndex self = argumentNode(cs, {entryRole->index});
+          if (self != AndersNodeFactory::InvalidIndex)
+            site.args.push_back({self, 0});
+          firstParam = 1;
+        }
+
+        for (unsigned int a = entryRole->index + 1; a < cs->arg_size(); a++) {
+          NodeIndex n = argumentNode(cs, {uint8_t(a), 0});
+          if (n != AndersNodeFactory::InvalidIndex)
+            site.args.push_back({n, firstParam + a - entryRole->index - 1});
+        }
+        site.data = site.args.empty() ? AndersNodeFactory::InvalidIndex : site.args[0].first;
+      }
+
       // arg idx -> formal arg; every following arg to the following param
-      if (const std::optional<ArgRef> &d = (*p)[Role::DATA]) {
+      else if (const std::optional<ArgRef> &d = (*p)[Role::DATA]) {
         unsigned int last = d->rest ? cs->arg_size() - 1 : d->index;
         for (unsigned int a=d->index; a <= last && a < cs->arg_size(); a++) {
           ArgRef r = *d;
@@ -284,7 +358,51 @@ bool Andersen::addConstraintForPrimitive(const CallBase *cs, const Function *f) 
       }
       spawnSites.push_back(site);
 
-      if (const std::optional<ArgRef> &e = (*p)[Role::ENTRY]) {
+      if (kind == CallableType::MEMBER) {
+        // non-virtual
+        NodeIndex entry = argumentNode(cs, {entryRole->index, 0});
+        std::optional<std::pair<uint64_t, int64_t>> words = getMemberPtrWords(cs->getArgOperand(entryRole->index));
+        std::string generic = p->fromWrapper ? p->generic : _primitives->match(*f).generic;
+        StringRef cls = StringRef(generic).split("::*").first.rsplit('(').second;
+
+        // std::thread::thread<void (x::*)(), y*, void>
+        std::string dem = llvm::demangle(f->getName().str());
+        StringRef objCls = StringRef(dem).split("::*").second.split(", ").second.split('*').first.trim();
+
+        if (objCls.contains('(') || objCls.contains('<') || objCls.contains(' '))
+          objCls = "";
+
+        std::optional<int64_t> conv = objCls.empty() ? std::optional<int64_t>(0) : getBaseOffset(*cs->getModule(), objCls, cls);
+        if (!conv)
+          llvm::errs() << cls << " in " << objCls << "\n";
+
+        int64_t shift = (words ? words->second : 0) + conv.value_or(0);
+        if (SpawnSite &ss = spawnSites[idx]; shift != 0 && !ss.args.empty() && ss.args[0].second == 0) {
+          NodeIndex adjusted = nodeFactory.createValueNode();
+          constraints.emplace_back(AndersConstraint::GEP, adjusted, ss.args[0].first, shift, 0);
+          if (ss.data == ss.args[0].first)
+            ss.data = adjusted;
+          ss.args[0].first = adjusted;
+        }
+
+        if (entry != AndersNodeFactory::InvalidIndex)
+          addDeferredCall(entry, {DeferredCall::Spawn, cs, idx});
+
+        SmallVector<const Function*, 4> targets = getVirtualTargets(cs->getArgOperand(entryRole->index), cls);
+        for (const Function *g : targets)
+          bindSpawnRoutine(idx, g);
+      }
+      else if (kind == CallableType::FUNCTION) {
+        // A function reference is the function itself; a function pointer variable
+        // is passed by reference, so the function is the pointer stored there.
+        for (std::optional<uint32_t> deref : {std::optional<uint32_t>(), std::optional<uint32_t>(0)}) {
+          ArgRef r{entryRole->index, deref};
+          NodeIndex entry = argumentNode(cs, r);
+          if (entry != AndersNodeFactory::InvalidIndex)
+            addDeferredCall(entry, {DeferredCall::Spawn, cs, idx});
+        }
+      }
+      else if (const std::optional<ArgRef> &e = (*p)[Role::ENTRY]) {
         // rust closures are bound by type name as far as i'm aware.
         bool named = false;
         for (const Function *g : getNamedClosureRoutines(*f)) {
@@ -383,4 +501,80 @@ NodeIndex Andersen::storedThroughNode(const CallBase *cs, ArgRef ref) {
   NodeIndex value = nodeFactory.createValueNode();
   constraints.emplace_back(AndersConstraint::STORE, target, value);
   return value;
+}
+
+Andersen::CallableType Andersen::getCallableType(const llvm::CallBase *cs, const Operation &p, const llvm::Function &callee) const {
+  const std::optional<ArgRef> &e = p[Role::ENTRY];
+  if (!e || e->index >= cs->arg_size())
+    return CallableType::NONE;
+
+  std::string generic = p.fromWrapper ? p.generic : _primitives->match(callee).generic;
+
+  if (generic.find("::*") != std::string::npos)
+    return CallableType::MEMBER;
+
+  if (isa<Function>(cs->getArgOperand(e->index)->stripPointerCasts()) ||
+      generic.find("(*") != std::string::npos || generic.find("(&)") != std::string::npos)
+    return CallableType::FUNCTION;
+  return CallableType::OBJECT;
+}
+
+// functions a virtual mem ptr can call (1st word is 1 + byte offset of vtable slot)
+// i will say this is incredibly hacky. still looking for if there is a better way to do this
+static bool doesRTTIDF(const Constant *ti, StringRef cls, SmallPtrSetImpl<const Constant*> &seen) {
+  if (!ti || !seen.insert(ti).second)
+    return false;
+  if (const auto *gv = dyn_cast<GlobalVariable>(ti)) {
+    if (llvm::demangle(gv->getName().str()) == ("typeinfo for " + cls).str())
+      return true;
+    return gv->hasInitializer() && doesRTTIDF(gv->getInitializer(), cls, seen);
+  }
+
+  // first op migiht be type info
+  if (isa<ConstantAggregate>(ti) || isa<ConstantExpr>(ti))
+    for (const Use &op : ti->operands())
+      if (const auto *c = dyn_cast<Constant>(op.get()))
+        if (const auto *g = dyn_cast<GlobalVariable>(c->stripPointerCasts()); !g || g->getName().starts_with("_ZTI") ||
+            isa<ConstantAggregate>(c))
+          if (doesRTTIDF(g ? cast<Constant>(g) : c, cls, seen))
+            return true;
+  return false;
+}
+
+// sort of cxx only but i cant imagine rust has a problem like this given
+// how it manages struct derivation
+llvm::SmallVector<const llvm::Function*, 4> Andersen::getVirtualTargets(const llvm::Value *memPtr, llvm::StringRef cls) const {
+  SmallVector<const Function*, 4> out;
+  const Value *base = memPtr->stripPointerCasts();
+  std::optional<std::pair<uint64_t, int64_t>> words = getMemberPtrWords(memPtr);
+  if (!words || !(words->first & 1) || !isa<Instruction>(base))
+    return out;
+  std::optional<uint64_t> word = words->first;
+
+  const Module &m = *cast<Instruction>(base)->getModule();
+  uint64_t ptr = m.getDataLayout().getPointerSize();
+  uint64_t slot = (*word - 1) / ptr + 2;
+
+  bool rtti = llvm::any_of(m.globals(), [](const GlobalVariable &g) { return g.getName().starts_with("_ZTI"); });
+  for (const GlobalVariable &gv : m.globals()) {
+    if (!gv.getName().starts_with("_ZTV") || !gv.hasInitializer())
+      continue;
+
+    // constant structs usually for multi inheritance
+    const auto *init = dyn_cast<ConstantStruct>(gv.getInitializer());
+    if (!init)
+      continue;
+    for (const Use &table : init->operands()) {
+      const auto *arr = dyn_cast<ConstantArray>(table.get());
+      if (!arr || slot >= arr->getNumOperands())
+        continue;
+      SmallPtrSet<const Constant *, 8> seen;
+      if (rtti && !doesRTTIDF(cast<Constant>(arr->getOperand(1)->stripPointerCasts()), cls, seen))
+        continue;
+      if (const auto *g = dyn_cast<Function>(arr->getOperand(slot)->stripPointerCasts()))
+        if (!llvm::is_contained(out, g))
+          out.push_back(g);
+    }
+  }
+  return out;
 }
