@@ -29,6 +29,11 @@ struct GraphData {
     }
 };
 
+struct Name {
+    std::string label;
+    std::string key;
+};
+
 class GraphExport {
 public:
     GraphExport(const AnalysisRun &analysis) : _analysis(analysis) {};
@@ -36,6 +41,8 @@ public:
 
 private:
     void createComponents();
+
+    const Name getName(const GraphNode&) const;
 
 private:
     const AnalysisRun &_analysis;

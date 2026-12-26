@@ -1,8 +1,10 @@
 #pragma once
 
 #include "graph/export/GraphSink.h"
+#include "graph/export/BoltTransport.h"
 #include <map>
 #include <vector>
+
 
 class BoltSink : public GraphSink {
 public:
@@ -19,4 +21,6 @@ private:
 private:
     std::map<std::string, std::vector<Properties>> _nodes;
     std::map<std::tuple<std::string, std::string, std::string>, std::vector<Properties>> _edges;
+
+    BoltTransport _bolt;
 };

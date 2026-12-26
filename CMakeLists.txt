@@ -50,11 +50,17 @@ set(SOURCES
     analysis/LockOrder.cxx
     graph/export/GraphExport.cxx
     graph/export/BoltSink.cxx
+    graph/export/BoltTransport.cxx
 )
 
+# TODO: check if theres an actual find for this
+set(NEO4J_INCLUDE_DIR "/usr/local/include")
+set(NEO4J_LIBRARY_DIR "/usr/local/lib")
+
 add_library(CCPG_A STATIC ${SOURCES})
-target_link_libraries(CCPG_A PUBLIC ${LLVM_LIBS} yaml-cpp)
-target_include_directories(CCPG_A PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
+target_link_libraries(CCPG_A PUBLIC ${LLVM_LIBS} yaml-cpp neo4j-client)
+target_link_directories(CCPG_A PUBLIC ${NEO4J_LIBRARY_DIR})
+target_include_directories(CCPG_A PUBLIC ${CMAKE_CURRENT_SOURCE_DIR} ${NEO4J_INCLUDE_DIR})
 
 add_executable(CCPG main.cxx)
 target_link_libraries(CCPG PUBLIC CCPG_A)

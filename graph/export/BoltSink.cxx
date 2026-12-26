@@ -1,4 +1,7 @@
 #include "BoltSink.h"
+#include "graph/export/GraphSink.h"
+#include "llvm/Support/raw_ostream.h"
+#include <set>
 
 void BoltSink::begin() {
 }
@@ -18,11 +21,40 @@ void BoltSink::edge(llvm::StringRef type, llvm::StringRef fromLabel, llvm::Strin
 }
 
 bool BoltSink::end() {
+    int batch = 5000;
+    for (const auto &[label, rows] : _nodes) {
+        for (size_t k=0; k < rows.size(); k += batch) {
+            std::vector<Properties> part(rows.begin() + k,
+                rows.begin() + std::min(rows.size(), k + batch));
+
+            execute("UNWIND $rows AS r CREATE (n:Test) SET n = r RETURN count(n)", part);
+        }
+    }
+
+    for (const auto &[key, rows] : _edges) {
+        const auto &[type, fromLabel, toLabel] = key;
+        for (size_t k=0; k < rows.size(); k += batch) {
+            std::vector<Properties> part(rows.begin() + k,
+                rows.begin() + std::min(rows.size(), k + batch));
+
+            std::set<std::string> names;
+            for (const Properties &r : part) {
+                for (const auto &[n, v] : r)
+                    if (n != "from" && n != "to")
+                        names.insert(n);
+            }
+
+            // execute("UNWIND $rows AS r MATCH (a:" + fromLabel + " {id: r.from}) MATCH (b:" +
+                // toLabel + " {id: r.to} CREATE (a)-[e:" + type + "]->(b) RETURN count(e)", part);
+        }
+    }
     return true;
 }
 
 bool BoltSink::execute(const std::string &cypher, const std::vector<Properties> &rows) {
-    return false;
+    int64_t x = 0;
+    _bolt.run(cypher, rows, {}, x);
+    return true;
 }
 
 bool BoltSink::schema(const std::string &label) {

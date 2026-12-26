@@ -13,7 +13,9 @@
 #include "program/ProgramAnalysis.h"
 #include "util/Debug.h"
 #include "llvm/ADT/BitVector.h"
+#include "llvm/IR/Instruction.h"
 #include <algorithm>
+#include <string>
 
 void GraphExport::exportGraph() {
     const ProgramAnalysis &p = _analysis.program();
@@ -99,6 +101,7 @@ void GraphExport::exportGraph() {
     }
 
     createComponents();
+    _sink.end();
 }
 
 void GraphExport::createComponents() {
@@ -110,15 +113,23 @@ void GraphExport::createComponents() {
     for (const GraphNode *n : all)
         maxID = std::max(maxID, n->getID());
 
+    std::vector<Name> names(maxID+1);
+    for (const GraphNode *n : all)
+        names[n->getID()] = getName(*n);
+
     /*
      *
      * Nodes
      *
     */
     for (const GraphNode *n : all) {
-        std::string labels = "";
-        for (std::string_view l : n->getLabels())
-            labels += ":" + std::string(l);
+        const Name &name = names[n->getID()];
+
+        std::string labels = name.label;
+        for (std::string_view l : n->getLabels()) {
+            if (l != name.label)
+                labels += ":" + std::string(l);
+        }
 
         Properties props;
         if (!n->getName().empty())
@@ -133,11 +144,49 @@ void GraphExport::createComponents() {
      *
     */
     for (const GraphNode *n : all) {
+        const Name &from = names[n->getID()];
+
+        uint32_t fromInstr = ~0u;
+        if (auto *instr = llvm::dyn_cast_or_null<llvm::Instruction>(n->getValue()); 
+            instr && from.label == "Instruction") {
+            fromInstr = _analysis.program().getInstrId(instr);
+        }
+
         for (const GraphEdge &e : n->getEdges()) {
             if (e.end > maxID)
                 continue; // missing????
+
+            const Name &to = names[e.end];
             
             Properties props;
+
+            data.edge(edge_type_string(e.type), from.label, from.key, to.label, to.key, props);
         }
     }
+}
+
+const Name GraphExport::getName(const GraphNode &n) const {
+    const llvm::Value *v = n.getValue();
+    std::string id = std::to_string(n.getID());
+
+    const ProgramAnalysis &p = _analysis.program();
+
+    if (n.getNodeType() == SWITCH_CASE || !v)
+        return {"Case", "N:" + id};
+    if (auto *instr = llvm::dyn_cast<llvm::Instruction>(v)) {
+        uint32_t k = p.getInstrId(instr);
+        return {"Instruction", k != ~0u ? "I:" + std::to_string(k) : "N:" + id};
+    }
+    if (auto *func = llvm::dyn_cast<llvm::Function>(v)) {
+        uint32_t k = p.getFuncId(func);
+        return {"Function", k != ~0u ? "F:" + std::to_string(k) : "F:d" + id};
+    }
+    if (auto *bb = llvm::dyn_cast<BasicBlock>(v)) {
+        return {"BasicBlock", "B:" + std::to_string(p.getBlock(bb))};
+    }
+
+    if (llvm::isa<Argument>(v)) return {"Parameter", "N" + id};
+    if (llvm::isa<GlobalValue>(v)) return {"Gllobal", "N" + id};
+
+    return {"Value", "N:" + id};
 }
