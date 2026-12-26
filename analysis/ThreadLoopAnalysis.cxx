@@ -1,5 +1,6 @@
 #include "ThreadResolver.h"
 #include "analysis/SyncModel.h"
+#include "program/OperationSummary.h"
 #include "util/Debug.h"
 #include "llvm/Analysis/InlineCost.h"
 #include "llvm/Analysis/LoopInfo.h"
@@ -7,6 +8,7 @@
 #include "llvm/Analysis/ScalarEvolutionExpressions.h"
 #include "llvm/Analysis/TargetLibraryInfo.h"
 #include "llvm/Analysis/AssumptionCache.h"
+#include "llvm/IR/BasicBlock.h"
 #include "llvm/IR/Dominators.h"
 
 /*
@@ -80,9 +82,77 @@ void ThreadResolver::resolveJoin(Thread &t) {
             continue;
         }
 
-        // TODO: find exits..then check cond a holds
-        // for conds b/c scevaddrepr's getStepRecurrence can be used
-        // and then getLoopLatch, getExitingBlock on joinLP for checking
-        // dominance..
+        llvm::SmallVector<llvm::BasicBlock*, 4> exits;
+        joinLP->getExitBlocks(exits);
+        if (exits.empty() || !isBarrierOnEveryPath(scs, exits))
+            continue;
+
+        llvm::SmallVector<uint32_t, 2> barrier;
+        for (llvm::BasicBlock *x : exits)
+            barrier.push_back(_p.getInstrId(&*x->getFirstNonPHIOrDbg()));
+
+        bool isValid = are && are->isAffine() &&
+            are->getLoop() == lp &&
+            lp->getParentLoop() == joinLP->getParentLoop() &&
+            dt.dominates(lp->getHeader(), joinLP->getHeader());
+
+        const llvm::SCEVAddRecExpr *other = nullptr;
+        if (isValid) {
+            const auto &handleIn = (*e.op)[Role::HANDLE_IN];
+            const llvm::Value *handle = handleIn && handleIn->index < joinCS->arg_size() ?
+                joinCS->getArgOperand(handleIn->index) : nullptr;
+
+            // next condition is checking if pthread_join(arr[i]) passes
+            // the handle loaded in..
+            if (const auto *load = llvm::dyn_cast_or_null<llvm::LoadInst>(handle)) {
+                handle = load->getPointerOperand();
+                INFO("handle = {}", *handle);
+            }
+
+            other = handle && handle->getType()->isPointerTy() ?
+                llvm::dyn_cast<llvm::SCEVAddRecExpr>(se.getSCEV(const_cast<llvm::Value*>(handle))) : nullptr;
+
+            // now, check if other's start and step rec matches the original's (are's).
+            isValid = other && other->isAffine() && 
+                other->getLoop() == joinLP &&
+                other->getStart() == are->getStart() &&
+                other->getStepRecurrence(se) == are->getStepRecurrence(se) &&
+                !other->getStepRecurrence(se)->isZero();
+        }
+
+        // TODO: at this point, we need to check if someone interacts with the handle's locations
+        //       at any point between the spawn and join
+
+        if (isValid) {
+            INFO("valid. barrier size = {}", barrier.size());
+            t.aggregateJoined = true;
+            t.joinBarrier = barrier;
+            return;
+        }
+
+        // TODO: invalid?..
     }
+}
+
+bool ThreadResolver::isBarrierOnEveryPath(const llvm::Instruction *site, llvm::ArrayRef<llvm::BasicBlock*> barrier) const {
+    bool skipUnwind = _s.getExceptionPolicy(*site->getFunction()) != ExceptionPolicy::UNWIND;
+    llvm::SmallPtrSet<const llvm::BasicBlock*, 32> seen;
+    llvm::SmallVector<const llvm::BasicBlock*, 16> work;
+
+    work.push_back(site->getParent());
+    while (!work.empty()) {
+        const llvm::BasicBlock *bb = work.pop_back_val();
+        if (llvm::is_contained(barrier, bb) || !seen.insert(bb).second)
+            continue;
+        if (llvm::isa<llvm::ReturnInst>(bb->getTerminator()))
+            return false;
+        auto *inv = llvm::dyn_cast<llvm::InvokeInst>(bb->getTerminator());
+        for (const llvm::BasicBlock *n : llvm::successors(bb)) {
+            if (n->isLandingPad() && (skipUnwind || (inv && inv->doesNotThrow())))
+                continue;
+            work.push_back(n);
+        }
+    }
+
+    return true;
 }

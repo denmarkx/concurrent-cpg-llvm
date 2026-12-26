@@ -71,6 +71,10 @@ struct Thread {
     std::vector<uint32_t> entries;
 
     llvm::SparseBitVector<> handleLocs;
+
+    bool aggregateJoined = false;
+    llvm::SmallVector<uint32_t, 2> joinBarrier;
+    bool isJoined() const { return fullJoin || aggregateJoined; }
 };
 
 struct OnceCall {
@@ -119,6 +123,7 @@ private:
     Count getCycleFactor(int i) const;
 
     unsigned int getWritersOf(uint32_t loc) const;
+    bool isBarrierOnEveryPath(const llvm::Instruction *site, llvm::ArrayRef<llvm::BasicBlock*> barrier) const;
 
     void buildCallGraph();
     void discover();
