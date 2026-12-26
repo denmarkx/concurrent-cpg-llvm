@@ -50,6 +50,9 @@ public:
     void addEdge(const llvm::Value*, EdgeType, EdgePropertyMapType&&);
     void addEdge(const llvm::Value*, EdgeType);
 
+    void rebind(const llvm::Value *v) { _value = v; }
+    const llvm::Value* getValue() const { return _value; }
+
 protected:
     void handleDebugLocation(const llvm::DebugLoc&);
     void setName(std::string name);

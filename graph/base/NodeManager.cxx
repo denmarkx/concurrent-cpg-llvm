@@ -20,7 +20,6 @@
 #include "graph/nodes/InvokeNode.h"
 #include "graph/nodes/LandingPadNode.h"
 #include "graph/nodes/LoadNode.h"
-#include "graph/nodes/MutexLockNode.h"
 #include "graph/nodes/NullNode.h"
 #include "graph/nodes/ParameterNode.h"
 #include "graph/nodes/FunctionNode.h"
@@ -31,8 +30,7 @@
 #include "graph/nodes/StoreNode.h"
 #include "graph/nodes/FenceNode.h"
 #include "graph/nodes/SwitchNode.h"
-#include "graph/nodes/ThreadCreateNode.h"
-// #include "parsing/PrimitiveParsingInfo.h"
+#include "graph/nodes/ValueNode.h"
 
 #include "llvm/ADT/TypeSwitch.h"
 #include "llvm/IR/Argument.h"
@@ -42,7 +40,6 @@
 #include "llvm/IR/InstrTypes.h"
 #include "llvm/IR/Instructions.h"
 #include "llvm/IR/Intrinsics.h"
-#include "llvm/IR/IntrinsicInst.h"
 #include "llvm/IR/Value.h"
 #include "llvm/Support/Casting.h"
 
@@ -108,30 +105,23 @@ GraphNode* NodeManager::handleValue(const llvm::Value &value) {
         .Case<llvm::ConstantExpr>([&](const llvm::ConstantExpr *v) {
             // ..since it would be a pain to have to do some ConstantExpr node for all 6 types,
             // we treat the expr itself as if it was an instruction.
-            node = handleInstruction(*v->getAsInstruction());
+            llvm::Instruction *tmp = v->getAsInstruction();
+            node = handleInstruction(*tmp);
+            _value2NodeMap.erase(tmp);
+            _value2NodeMap[v] = node;
+            node->rebind(v);
+            node->setNameAsDump();
+            tmp->deleteValue();
         })
-        .Default([](const llvm::Value* v) {
-            llvm::outs() << "Unhandled value type: " << *v << " (type= " << v->getValueID() << ")\n";
+        .Default([&](const llvm::Value* v) {
+            // llvm::outs() << "Unhandled value type: " << *v << " (type= " << v->getValueID() << ")\n";
+            node = createNode<ValueNode, llvm::Value>(*v);
         });
 
     return node;
 }
 
 GraphNode* NodeManager::handleInstruction(const llvm::Instruction &instr) {
-    // Intrinsics/ASM/Concurrency operations are called, so we handle as appropriate:
-    if (instr.getOpcode() == llvm::Instruction::Call || instr.getOpcode() == llvm::Instruction::Invoke) {
-        const llvm::CallBase *call = llvm::dyn_cast<llvm::CallBase>(&instr);
-
-        // For now, we don't handle asm.
-        if (call->isInlineAsm()) return nullptr;
-
-        // TODO: sometime after llvm 17 this gets changed to use the new #dbg_declare records.
-        if (call->getIntrinsicID() == llvm::Intrinsic::dbg_declare) {
-            AllocaDbgDeclare::handleIntrinsic(llvm::dyn_cast<llvm::DbgDeclareInst>(&instr), this);
-            return nullptr;
-        }
-    }
-
     switch(instr.getOpcode()) {
         case llvm::Instruction::Alloca: { return createNode<AllocaNode, llvm::AllocaInst>(instr); }
         case llvm::Instruction::Store: { return createNode<StoreNode, llvm::StoreInst>(instr); }
@@ -198,11 +188,7 @@ GraphNode* NodeManager::handleInstruction(const llvm::Instruction &instr) {
             return createNode<BinaryOperatorNode, llvm::BinaryOperator>(instr);
         }
 
-        case llvm::Instruction::Unreachable: { return nullptr; }
-
         default:
-            llvm::outs() << "Unhandled instruction type: " << instr.getOpcodeName() << "\n";
-            break;
+            return createNode<InstructionNode, llvm::Instruction>(instr);
     }
-    return nullptr;
 }

@@ -28,8 +28,8 @@ set(SOURCES
     andersen/NodeFactory.cpp
     andersen/NodeMap.cxx
     andersen/PointsToAnalysis.cxx
-    # graph/base/GraphNode.cxx
-    # graph/base/NodeManager.cxx
+    graph/base/GraphNode.cxx
+    graph/base/NodeManager.cxx
     # subgraph/ControlFlowGraph.cxx
     parsing/GraphParserPass.cxx
     # parsing/Neo4jBuilder.cxx

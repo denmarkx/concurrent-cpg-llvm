@@ -25,9 +25,10 @@ int main(int argc, char** argv) {
     SubgraphManager *subgraphMgr = new SubgraphManager();
 
     llvm::legacy::PassManager PM;
-    // PM.add(new GraphParserPass(*nodeMgr));
+    PM.add(new GraphParserPass(*nodeMgr));
     // PM.add(new ControlFlowGraph(*nodeMgr, *subgraphMgr));
     PM.run(*module);
+    return 0;
 
     AnalysisRun run(*module);
 
