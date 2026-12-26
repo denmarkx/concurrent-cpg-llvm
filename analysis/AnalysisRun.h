@@ -8,9 +8,11 @@
 #include "andersen/PointsToAnalysis.h"
 #include "program/OperationSummary.h"
 #include "program/ProgramAnalysis.h"
+#include "analysis/LockOrder.h"
 #include "llvm/ADT/BitVector.h"
 #include "llvm/IR/DebugInfoMetadata.h"
 #include <initializer_list>
+#include <memory>
 #include <vector>
 
 enum FindingFlag : unsigned {
@@ -57,6 +59,7 @@ private:
     std::unique_ptr<ThreadResolver> _threads;
     std::unique_ptr<MHParallel> _mhp;
     std::unique_ptr<Lockset> _ls;
+    std::unique_ptr<LockOrder> _lo;
 
     llvm::BitVector _shared;
     std::vector<SyncEvent> _syncEvents;

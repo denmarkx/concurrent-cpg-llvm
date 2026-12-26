@@ -1,5 +1,6 @@
 #include "AnalysisRun.h"
 #include "analysis/AtomicCandidates.h"
+#include "analysis/Lockset.h"
 #include "analysis/SharedObjects.h"
 #include "program/AtomicNormalization.h"
 #include "analysis/RaceCandidates.h"
@@ -33,6 +34,9 @@ AnalysisRun::AnalysisRun(llvm::Module &m) {
     _mm->run();
 
     _shared = std::move(computeSharedObjects(*_p, *_pta, _syncEvents));
+
+    _lo = std::make_unique<LockOrder>(*_p, *_pta, *_threads, _syncEvents, *_ls, *_mhp);
+    _lo->collect();
 
     populate();
 }
@@ -108,6 +112,20 @@ std::vector<Finding> AnalysisRun::atomicity() const {
         f.where = position(a.first) + " .. " + position(a.second) + " / " + position(a.other);
         f.ffi = acrossBoundary({a.first, a.second, a.other});
 
+        llvm::SparseBitVector<> common = _ls->getMayAt(a.first);
+        common &= _ls->getMayAt(a.second);
+        for (uint32_t l : common) {
+            uint32_t base = l & ~sharedBit;
+            if (a.released.test(base))
+                continue;
+
+            const auto &mo = _ls->getMayAt(a.other);
+            if (mo.test(base) || (!(l & sharedBit) && mo.test(base | sharedBit))) {
+                f.flags |= MAY_LOCKED;
+                break;
+            }
+        }
+
         out.push_back(f);
     }
     return out;
@@ -115,6 +133,34 @@ std::vector<Finding> AnalysisRun::atomicity() const {
 
 std::vector<Finding> AnalysisRun::deadlocks() const {
     std::vector<Finding> out;
+
+    auto cycles = _lo->getDistinctCycles(_lo->cycles());
+    llvm::errs() << cycles.size() << "\n";
+    llvm::errs() << _lo->cycles().size() << "\n";
+    llvm::errs() << _lo->selfDeadlocks().size() << "\n";
+    for (uint32_t k=0; k < cycles.size(); k++) {
+        const LockCycle &c = cycles[k].first;
+        Finding f{FindingType::DEADLOCK, k};
+
+        std::string where = "";
+        llvm::SmallVector<uint32_t, 4> at;
+        for (uint32_t e : c.edges) {
+            const LockEdge &edge = _lo->edges()[e];
+            if (!edge.mustHeld.test(edge.from))
+                f.flags |= MAY_HELD;
+            for (uint32_t l : {edge.from, edge.to}) {
+                if (!_pta->objs[_pta->locs[l].objectId].singleton)
+                    f.flags |= SUMMARY_OBJ;
+                where += (where.empty() ? "" : " -> ") + position(edge.via);
+                at.push_back(edge.via);
+            }
+        }
+
+        f.ffi = at.size() > 1 && acrossBoundary({at[0], at[1]});
+        f.where = std::to_string(c.edges.size()) + ": " + where;
+        out.push_back(f);
+    }
+
     return out;
 }
 
@@ -130,7 +176,16 @@ unsigned int AnalysisRun::accessFlags(uint32_t a, uint32_t b, uint32_t obj) cons
     if (obj < _unmodeled.size() && _unmodeled.test(obj))
         flags |= UNMODELED;
 
-    // TOOD: unmodeled and may locked
+    const auto &ma = _ls->getMayAt(a);
+    const auto &mb = _ls->getMayAt(b);
+    for (uint32_t l : ma) {
+        uint32_t base = l & ~sharedBit;
+        if (mb.test(base) || (!(l & sharedBit) && mb.test(base | sharedBit))) {
+            flags |= MAY_LOCKED;
+            break;
+        }
+    }
+
     return flags;
 }
 
