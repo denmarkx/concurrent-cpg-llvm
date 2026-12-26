@@ -10,6 +10,7 @@
 #include "program/ProgramAnalysis.h"
 #include "llvm/ADT/BitVector.h"
 #include "llvm/IR/DebugInfoMetadata.h"
+#include <initializer_list>
 #include <vector>
 
 enum FindingFlag : unsigned {
@@ -30,6 +31,7 @@ struct Finding {
     FindingType type;
     size_t index;
     unsigned int flags = 0;
+    bool ffi = false;
     std::string where;
 };
 
@@ -45,6 +47,7 @@ private:
     void populate();
     std::string position(uint32_t instr) const;
     unsigned int accessFlags(uint32_t a, uint32_t b, uint32_t obj) const;
+    bool acrossBoundary(std::initializer_list<uint32_t> instrs) const;
 
 private:
     std::unique_ptr<ProgramAnalysis> _p;

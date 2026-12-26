@@ -3,6 +3,7 @@
 #include "analysis/SharedObjects.h"
 #include "program/AtomicNormalization.h"
 #include "analysis/RaceCandidates.h"
+#include "llvm/ADT/SmallVector.h"
 #include "llvm/ADT/SparseBitVector.h"
 
 AnalysisRun::AnalysisRun(llvm::Module &m) {
@@ -78,6 +79,7 @@ std::vector<Finding> AnalysisRun::races() const {
         Finding f{FindingType::RACE, i};
 
         f.flags = accessFlags(r.a, r.b, r.objId);
+        f.ffi = acrossBoundary({r.a, r.b});
 
         std::string pa = position(r.a);
         std::string pb = position(r.b);
@@ -104,6 +106,7 @@ std::vector<Finding> AnalysisRun::atomicity() const {
 
         f.flags = accessFlags(a.first, a.other, obj) | accessFlags(a.second, a.other, obj) & ~MAY_LOCKED; 
         f.where = position(a.first) + " .. " + position(a.second) + " / " + position(a.other);
+        f.ffi = acrossBoundary({a.first, a.second, a.other});
 
         out.push_back(f);
     }
@@ -129,4 +132,28 @@ unsigned int AnalysisRun::accessFlags(uint32_t a, uint32_t b, uint32_t obj) cons
 
     // TOOD: unmodeled and may locked
     return flags;
+}
+
+bool AnalysisRun::acrossBoundary(std::initializer_list<uint32_t> instrs) const {
+    llvm::SmallVector<Language, 4> langs;
+    auto add = [&](const llvm::Function *f) {
+        Language lang = _index->getLanguage(*f);
+        if (!llvm::is_contained(langs, lang))
+            langs.push_back(lang);
+    };
+
+    for (uint32_t instr : instrs) {
+        if (instr == ~0u)
+            continue;
+
+        add(_p->getInstructions()[instr]->getFunction());
+
+        // then for the rest of the threads:
+        for (uint32_t t : _threads->getThreadsExecuting(instr)) {
+            for (uint32_t entry : _threads->getAllThreads()[t].entries)
+                add(_p->getFunctions()[entry].f);
+        }
+    }
+
+    return langs.size() > 1;
 }
