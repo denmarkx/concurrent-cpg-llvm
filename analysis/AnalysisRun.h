@@ -49,7 +49,7 @@ private:
     void populate();
     std::string position(uint32_t instr) const;
     unsigned int accessFlags(uint32_t a, uint32_t b, uint32_t obj) const;
-    bool acrossBoundary(std::initializer_list<uint32_t> instrs) const;
+    bool acrossBoundary(llvm::ArrayRef<uint32_t> instrs) const;
 
 private:
     std::unique_ptr<ProgramAnalysis> _p;

@@ -4,6 +4,7 @@
 #include "analysis/SharedObjects.h"
 #include "program/AtomicNormalization.h"
 #include "analysis/RaceCandidates.h"
+#include "llvm/ADT/ArrayRef.h"
 #include "llvm/ADT/SmallVector.h"
 #include "llvm/ADT/SparseBitVector.h"
 
@@ -110,7 +111,7 @@ std::vector<Finding> AnalysisRun::atomicity() const {
         if (const Access *acc = _accessAt.lookup(a.first); acc && acc->locations.count())
             obj = _pta->locs[acc->locations.find_first()].objectId;
 
-        f.flags = accessFlags(a.first, a.other, obj) | accessFlags(a.second, a.other, obj) & ~MAY_LOCKED; 
+        f.flags = (accessFlags(a.first, a.other, obj) | accessFlags(a.second, a.other, obj)) & ~MAY_LOCKED; 
         f.where = position(a.first) + " .. " + position(a.second) + " / " + position(a.other);
         f.ffi = acrossBoundary({a.first, a.second, a.other});
 
@@ -153,12 +154,12 @@ std::vector<Finding> AnalysisRun::deadlocks() const {
             for (uint32_t l : {edge.from, edge.to}) {
                 if (!_pta->objs[_pta->locs[l].objectId].singleton)
                     f.flags |= SUMMARY_OBJ;
-                where += (where.empty() ? "" : " -> ") + position(edge.via);
-                at.push_back(edge.via);
             }
+            where += (where.empty() ? "" : " -> ") + position(edge.via);
+            at.push_back(edge.via);
         }
 
-        f.ffi = at.size() > 1 && acrossBoundary({at[0], at[1]});
+        f.ffi = acrossBoundary(at);
         f.where = std::to_string(c.edges.size()) + ": " + where;
         out.push_back(f);
     }
@@ -191,7 +192,7 @@ unsigned int AnalysisRun::accessFlags(uint32_t a, uint32_t b, uint32_t obj) cons
     return flags;
 }
 
-bool AnalysisRun::acrossBoundary(std::initializer_list<uint32_t> instrs) const {
+bool AnalysisRun::acrossBoundary(llvm::ArrayRef<uint32_t> instrs) const {
     llvm::SmallVector<Language, 4> langs;
     auto add = [&](const llvm::Function *f) {
         Language lang = _index->getLanguage(*f);
