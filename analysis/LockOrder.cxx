@@ -365,7 +365,7 @@ bool LockOrder::isConcurrent(const LockCycle &c) const {
         for (size_t j=i+1; j < c.edges.size(); j++) {
             const LockEdge &a = _edges[c.edges[i]];
             const LockEdge &b = _edges[c.edges[j]];
-            if (_mhp.mhpThreads(a.thread, a.via, b.thread, b.via))
+            if (!_mhp.mhpThreads(a.thread, a.via, b.thread, b.via))
                 return false;
         }
     }
