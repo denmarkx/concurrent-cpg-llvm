@@ -507,6 +507,12 @@ void Andersen::collectConstraintsForInstruction(const Instruction *inst) {
       break;
     }
 
+    // Int possibly came through mem
+    if (isCarrier(op->getType())) {
+      constraints.emplace_back(AndersConstraint::COPY, dstIndex, blobOf(op));
+      break;
+    }
+
     // Otherwise, we really don't know what dst points to
     if (!isInterior(inst->getFunction()))
       constraints.emplace_back(AndersConstraint::COPY, dstIndex,

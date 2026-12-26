@@ -116,11 +116,11 @@ bool MHParallel::hasJoinedBeforeSpawn(uint32_t a, uint32_t b) const {
         return false;
 
     // agg join's loop exit dominates the siblings spawn
-    if (ta.fullJoin) {
+    if (ta.aggregateJoined) {
         for (uint32_t b : ta.joinBarrier) {
             uint32_t f = _p.getFunctionByInstrId(b);
-            if (f == _p.getFunctionByInstrId(tb.site) &&
-                _p.getDomTree(f).dominates(_p.getInstructions()[b], _p.getInstructions()[tb.site]))
+            if (f == _p.getFunctionByInstrId(tb.site) && (b == tb.site ||
+                _p.getDomTree(f).dominates(_p.getInstructions()[b], _p.getInstructions()[tb.site])))
                 return true;
         }
     }

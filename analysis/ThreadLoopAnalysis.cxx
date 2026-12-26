@@ -80,8 +80,7 @@ void ThreadResolver::resolveJoin(Thread &t) {
 
         llvm::errs() << *joinCS << "\n";
         llvm::Loop *joinLP = loopInfo.getLoopFor(joinCS->getParent());
-        if (!joinLP || joinCS->getFunction() != &f) {
-            WARN("cant find join lp? {}", *joinCS);
+        if (!joinLP || joinLP == lp || joinLP->contains(lp) || lp->contains(joinLP)){
             continue;
         }
 
@@ -125,6 +124,24 @@ void ThreadResolver::resolveJoin(Thread &t) {
                 !other->getStepRecurrence(se)->isZero();
         }
 
+        // join loops iterations compared to spawn loop's
+        if (isValid) {
+            const llvm::SCEV *tj = se.getBackedgeTakenCount(joinLP);
+            const auto *cs = llvm::dyn_cast<llvm::SCEVConstant>(ts);
+            const auto *cj = llvm::dyn_cast<llvm::SCEVConstant>(tj);
+            isValid = !llvm::isa<llvm::SCEVCouldNotCompute>(ts) &&
+                !llvm::isa<llvm::SCEVCouldNotCompute>(ts) &&
+                (ts == tj || (cs && cj && cj->getAPInt().uge(cs->getAPInt())));
+        }
+
+        // check exit count and if the join runs every iter
+        if (isValid) {
+            isValid = exits.size() == 1 &&
+                joinLP->getExitingBlock() &&
+                joinLP->getLoopLatch() &&
+                dt.dominates(joinCS->getParent(), joinLP->getLoopLatch());
+        }
+
         if (isValid)
             isValid = !isHandleMutated(t, scs, joinCS);
 
@@ -134,8 +151,6 @@ void ThreadResolver::resolveJoin(Thread &t) {
             t.joinBarrier = barrier;
             return;
         }
-
-        // TODO: invalid?..
     }
 }
 
@@ -224,6 +239,16 @@ bool ThreadResolver::isHandleMutated(const Thread &t, const llvm::Instruction *s
             continue;
 
         llvm::SmallVector<const llvm::Value *, 4> written;
+
+        // anotheer spawn in handle?
+        if (i != t.site) {
+            for (const SyncEvent &e : getEventsAt(_syncEvents, i)) {
+                if (e.kind == SyncKind::SPAWN && (*e.op)[Role::HANDLE_OUT] &&
+                    e.locations.intersects(t.handleLocs))
+                    return true;
+            }
+        }
+
         if (auto *store = llvm::dyn_cast<llvm::StoreInst>(I))
             written.push_back(store->getPointerOperand());
         else if (auto *mem = llvm::dyn_cast<llvm::MemIntrinsic>(I))
