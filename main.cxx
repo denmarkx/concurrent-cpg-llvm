@@ -1,22 +1,10 @@
-#include "analysis/AtomicCandidates.h"
-#include "analysis/Lockset.h"
-#include "analysis/MemoryModel.h"
+#include "analysis/AnalysisRun.h"
 #include "analysis/MemoryModelRelations.h"
-#include "analysis/SharedObjects.h"
-#include "analysis/SyncModel.h"
-#include "analysis/ThreadResolver.h"
-#include "analysis/RaceCandidates.h"
-#include "analysis/MHParallel.h"
-#include "andersen/PointsToAnalysis.h"
 #include "parsing/GraphParserPass.h"
 #include "parsing/Neo4jBuilder.h"
-#include "program/AtomicNormalization.h"
-#include "program/OperationSummary.h"
-#include "program/ProgramAnalysis.h"
-#include "subgraph/ControlFlowGraph.h"
 #include "graph/base/NodeManager.h"
 #include "subgraph/SubgraphManager.h"
-#include "llvm/ADT/BitVector.h"
+#include "util/Debug.h"
 #include "llvm/IR/LegacyPassManager.h"
 #include "llvm/IRReader/IRReader.h"
 #include "llvm/Support/SourceMgr.h"
@@ -27,7 +15,7 @@ int main() {
     llvm::LLVMContext ctx;
     llvm::SMDiagnostic error;
     
-    std::unique_ptr<llvm::Module> module = llvm::parseIRFile("files/join_test.ll", error, ctx);
+    std::unique_ptr<llvm::Module> module = llvm::parseIRFile("files/sem_test.ll", error, ctx);
 
     if (!module) {
         error.print("", llvm::errs());
@@ -42,40 +30,15 @@ int main() {
     // PM.add(new ControlFlowGraph(*nodeMgr, *subgraphMgr));
     PM.run(*module);
 
-    OperationIndex index("profiles/posix");
+    AnalysisRun run(*module);
 
-    inlineAtomicHelpers(*module, index);
+    for (const auto &x : run.races())
+        WARN("RACE: {}", x.where);
+    for (const auto &x : run.atomicity())
+        WARN("ATOMICITY: {}", x.where);
 
-    ProgramAnalysis analysis;
-    analysis.index(*module);
-
-    promoteWrappers(index, analysis);
-
-    PointsToAnalysis _pts(analysis, index);
-    _pts.run();
-
-    std::vector<SyncEvent> syncEvents = buildSyncEvents(analysis, _pts, index);
-
-    ThreadResolver res(analysis, _pts, index, syncEvents);
-    res.run();
-
-    MHParallel mhp(analysis, _pts, res, syncEvents);
-    mhp.run();
-
-    Lockset ls(analysis, _pts, res, syncEvents, index);
-    ls.run();
-
-    MemoryModel memory(analysis, _pts, res, index, syncEvents);
-    memory.run();
-
-    llvm::BitVector sharedObjs = computeSharedObjects(analysis, _pts, syncEvents);
-
-    findRaces(analysis, _pts, ls.getAccesses(), memory, mhp, sharedObjs);
-
-    findViolations(analysis, _pts, ls.getAccesses(), memory, syncEvents, mhp, sharedObjs);
-
-    MayRelations mr(analysis, _pts, res, memory, syncEvents, ls.getAccesses());
-    mr.run();
+    // MayRelations mr(analysis, _pts, res, memory, syncEvents, ls.getAccesses());
+    // mr.run();
 
     // Neo4jBuilder builder = Neo4jBuilder("neo4j", "00000000");
     // builder.persist(*nodeMgr, *subgraphMgr);
