@@ -68,14 +68,14 @@ int main() {
     MemoryModel memory(analysis, _pts, res, index, syncEvents);
     memory.run();
 
-    // llvm::BitVector sharedObjs = computeSharedObjects(analysis, _pts, syncEvents);
+    llvm::BitVector sharedObjs = computeSharedObjects(analysis, _pts, syncEvents);
 
-    // findRaces(analysis, _pts, ls.getAccesses(), memory, mhp, sharedObjs);
+    findRaces(analysis, _pts, ls.getAccesses(), memory, mhp, sharedObjs);
 
-    // findViolations(analysis, _pts, ls.getAccesses(), memory, syncEvents, mhp, sharedObjs);
+    findViolations(analysis, _pts, ls.getAccesses(), memory, syncEvents, mhp, sharedObjs);
 
-    // MayRelations mr(analysis, _pts, res, memory, syncEvents, ls.getAccesses());
-    // mr.run();
+    MayRelations mr(analysis, _pts, res, memory, syncEvents, ls.getAccesses());
+    mr.run();
 
     // Neo4jBuilder builder = Neo4jBuilder("neo4j", "00000000");
     // builder.persist(*nodeMgr, *subgraphMgr);

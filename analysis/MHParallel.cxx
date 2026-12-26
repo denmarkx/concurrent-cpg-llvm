@@ -36,6 +36,16 @@ void MHParallel::run() {
             _regions[t.id].intersectWithComplement(joinSites);
         }
 
+        // joined aggregate ends at the thread's region at loop exit
+        if (t.aggregateJoined) {
+            llvm::SparseBitVector<> barrier;
+            for (uint32_t b : t.joinBarrier)
+                barrier.set(b);
+            llvm::SparseBitVector<> r = bfs(_p, _tr, parent, t.site, &barrier);
+            r.intersectWithComplement(barrier);
+            _regions[t.id] = r;
+        }
+
         _regions[t.id].reset(t.site);
         _reach[t.id].reset(t.site);
     }
@@ -87,7 +97,7 @@ uint32_t MHParallel::getChildOnPath(uint32_t a, uint32_t b) const {
     uint32_t x = b;
 
     while (threads[x].parent != a) {
-        if (!threads[x].fullJoin)
+        if (!threads[x].isJoined())
             return ~0u;
         x = threads[x].parent;
     }
@@ -95,15 +105,25 @@ uint32_t MHParallel::getChildOnPath(uint32_t a, uint32_t b) const {
 }
 
 bool MHParallel::overlapsChild(uint32_t instrId, uint32_t child) const {
-    return _tr.getAllThreads()[child].fullJoin ?
+    return _tr.getAllThreads()[child].isJoined() ?
         _regions[child].test(instrId) : _reach[child].test(instrId);
 }
 
 bool MHParallel::hasJoinedBeforeSpawn(uint32_t a, uint32_t b) const {
     const Thread &ta = _tr.getAllThreads()[a];
     const Thread &tb = _tr.getAllThreads()[b];
-    if (!ta.fullJoin)
+    if (!ta.isJoined())
         return false;
+
+    // agg join's loop exit dominates the siblings spawn
+    if (ta.fullJoin) {
+        for (uint32_t b : ta.joinBarrier) {
+            uint32_t f = _p.getFunctionByInstrId(b);
+            if (f == _p.getFunctionByInstrId(tb.site) &&
+                _p.getDomTree(f).dominates(_p.getInstructions()[b], _p.getInstructions()[tb.site]))
+                return true;
+        }
+    }
 
     for (const SyncEvent &e : _events) {
         if (e.kind != SyncKind::JOIN || !mayJoin(e, ta))
