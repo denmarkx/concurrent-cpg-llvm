@@ -11,7 +11,10 @@ class NodeManager;
 
 class GraphParserPass : public llvm::ModulePass {
 public:
-    GraphParserPass(NodeManager &nodeMgr) : llvm::ModulePass(ID), _nodeMgr(nodeMgr) {}
+    using KeepF = std::function<bool(const llvm::Function&)>;
+
+    GraphParserPass(NodeManager &nodeMgr, KeepF keep = nullptr, bool allGlobals = true)
+        : llvm::ModulePass(ID), _nodeMgr(nodeMgr), _keep(std::move(keep)), _allGlobals(allGlobals) {}
     bool runOnModule(llvm::Module&) override;
 
 public:
@@ -19,4 +22,6 @@ public:
 
 private:
     NodeManager &_nodeMgr;
+    KeepF _keep;
+    bool _allGlobals;
 };

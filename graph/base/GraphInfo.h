@@ -98,14 +98,8 @@ enum EdgeType {
 
     // CFG
     CFG,
-
-    // Thread Create:
-    THREAD_DATA,
-    THREAD_HANDLE,
-    THREAD_ROUTINE,
-
-    // Mutex:
-    E_MUTEX_LOCK,
+    IN_BLOCK,
+    IN_FUNCTION
 };
 
 enum NodeProperty {
@@ -202,9 +196,8 @@ constexpr std::string_view edge_type_string(EdgeType type) {
         case EdgeType::CASE_DEFAULT_SUCCESSOR: return "CASE_DEFAULT_SUCCESSOR";
         case EdgeType::ALIAS_OF: return "ALIAS_OF";
         case EdgeType::CFG: return "CFG";
-        case EdgeType::THREAD_HANDLE: return "THREAD_HANDLE";
-        case EdgeType::THREAD_ROUTINE: return "THREAD_ROUTINE";
-        case EdgeType::THREAD_DATA: return "THREAD_DATA";
+        case EdgeType::IN_BLOCK: return "IN_BLOCK";
+        case EdgeType::IN_FUNCTION: return "IN_FUNCTION";
         default: return "Unknown";
     }
 };
