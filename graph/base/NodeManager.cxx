@@ -42,10 +42,20 @@
 #include "llvm/IR/Intrinsics.h"
 #include "llvm/IR/Value.h"
 #include "llvm/Support/Casting.h"
+#include "llvm/Support/ErrorHandling.h"
+
+NodeManager::~NodeManager() {
+    for (const GraphNode *node : _nodes)
+        delete node;
+}
 
 void NodeManager::registerNode(const llvm::Value *v, GraphNode *node) {
     _nodes.push_back(node);
     _value2NodeMap[v] = node;
+}
+
+void NodeManager::registerChild(GraphNode *node) {
+    _nodes.push_back(node);
 }
 
 GraphNode& NodeManager::getOrCreateNode(const llvm::Value *value) {
@@ -54,15 +64,35 @@ GraphNode& NodeManager::getOrCreateNode(const llvm::Value *value) {
         if (!alwaysCreateNodeType(node->getNodeType())) return *node;
     }
 
-    if (const auto *instr = llvm::dyn_cast<llvm::Instruction>(value)) {
-        auto node = handleInstruction(*instr);
-        assert(node != nullptr);
-        return *node;
-    }
+    if (_constructing.contains(value))
+        llvm::report_fatal_error("cycle of values without phi?");
 
-    auto node = handleValue(*value);
+    _depth++;
+    GraphNode *node = nullptr;
+
+    if (const auto *instr = llvm::dyn_cast<llvm::Instruction>(value))
+        node = handleInstruction(*instr);
+    else
+        node = handleValue(*value);
     assert(node != nullptr);
+    _depth--;
+
+    if (_depth == 0)
+        runPending();
+
     return *node;
+}
+
+void NodeManager::runPending() {
+    if (_flushing)
+        return;
+    _flushing = true;
+    for (size_t k=0; k < _pending.size(); k++) {
+        auto f = std::move(_pending[k]);
+        f();
+    }
+    _pending.clear();
+    _flushing = false;
 }
 
 unsigned int NodeManager::getNextID() {

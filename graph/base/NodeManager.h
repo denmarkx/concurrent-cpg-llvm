@@ -3,7 +3,6 @@
 struct GraphNode;
 
 #include "parsing/GraphParserPass.h"
-#include "graph/base/GraphInfo.h"
 
 #include <llvm/ADT/DenseMap.h>
 #include <llvm/IR/Value.h>
@@ -12,6 +11,8 @@ struct GraphNode;
 
 class NodeManager {
 public:
+    ~NodeManager();
+
     GraphNode& getOrCreateNode(const llvm::Value *value);
 
     const std::vector<const GraphNode*>& getAllNodes() const;
@@ -40,12 +41,9 @@ public:
             });
     }
 
-    // void registerOperation(const llvm::Instruction *instr, OperationKind opType) {
-        // _instr2Op.insert({instr, Operation(opType)});
-    // }
-
 private:
     void registerNode(const llvm::Value*, GraphNode*);
+    void registerChild(GraphNode*);
 
 private:
     friend GraphParserPass;
@@ -57,7 +55,10 @@ private:
     std::enable_if_t<std::is_base_of_v<GraphNode, T>, T*>
     createNode(const llvm::Value &v) {
         const U *specInstr = llvm::dyn_cast<U>(&v);
+        _constructing.insert(&v);
+
         T *node = new T(specInstr, this);
+        _constructing.erase(&v);
 
         if (node->getName().empty())
             node->setNameAsDump();
@@ -65,16 +66,22 @@ private:
         registerNode(&v, node);
 
         for (GraphNode *child : node->getChildren())
-            registerNode(nullptr, child);
+            registerChild(child);
 
-        node->postInit(specInstr);
+        _pending.push_back([node, specInstr] { node->postInit(specInstr); });
         return node;
     }
 
+    void runPending();
+
 private:
-    // llvm::DenseMap<const llvm::Instruction*, Operation> _instr2Op;
     llvm::DenseMap<const llvm::Value*, GraphNode*> _value2NodeMap;
+    llvm::DenseSet<const llvm::Value*> _constructing;
+
     std::vector<const GraphNode*> _nodes;
+    std::vector<std::function<void()>> _pending;
 
     unsigned int _idCounter = 0;
+    unsigned int _depth = 0;
+    bool _flushing = false;
 };
