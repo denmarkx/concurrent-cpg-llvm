@@ -813,7 +813,7 @@ std::optional<GuardEdge> MemoryModel::guardsOnEqual(uint32_t r, int64_t v1, int6
             llvm::SmallVector<std::pair<const llvm::Value*, bool>, 4> conds{{cmp, eq}};
             while (!conds.empty()) {
                 auto [c, e] = conds.pop_back_val();
-                for (const llvm::User *bu : cmp->users()) {
+                for (const llvm::User *bu : c->users()) {
                     if (auto *br = llvm::dyn_cast<llvm::BranchInst>(bu); br && br->isConditional())
                         return GuardEdge{br->getParent(), br->getSuccessor(eq ? 0 : 1)};
                     if (auto *bo = llvm::dyn_cast<llvm::BinaryOperator>(bu); bo &&
