@@ -48,6 +48,8 @@ set(SOURCES
     analysis/AnalysisRun.cxx
     program/ModuleLoader.cxx
     analysis/LockOrder.cxx
+    graph/export/GraphExport.cxx
+    graph/export/BoltSink.cxx
 )
 
 add_library(CCPG_A STATIC ${SOURCES})

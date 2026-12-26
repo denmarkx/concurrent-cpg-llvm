@@ -45,6 +45,15 @@ public:
     std::vector<Finding> atomicity() const;
     std::vector<Finding> deadlocks() const;
 
+    const ProgramAnalysis& program() const { return *_p; }
+    const PointsToAnalysis& pointsTo() const { return *_pta; }
+    const OperationIndex& operations() const { return *_index; }
+    const ThreadResolver& threads() const { return *_threads; }
+    const Lockset& locks() const { return *_ls; }
+    const MemoryModel& memory() const { return *_mm; }
+    const LockOrder& lockOrder() const { return *_lo; }
+    const std::vector<SyncEvent>& syncEvents() const { return _syncEvents; }
+
 private:
     void populate();
     std::string position(uint32_t instr) const;

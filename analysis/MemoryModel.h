@@ -122,6 +122,8 @@ public:
     std::optional<HBState> searchHB(uint32_t threadA, uint32_t eventA, uint32_t threadB, uint32_t eventB, llvm::DenseMap<HBState, HBPredecessor>* preds) const;
     llvm::SparseBitVector<> reachableFrom(uint32_t t, uint32_t s) const;
 
+    const std::vector<MemoryEvent> &getEvents() const { return _events; }
+
 private:
     void identifyEvents();
 

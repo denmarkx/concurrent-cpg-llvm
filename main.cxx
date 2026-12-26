@@ -1,6 +1,6 @@
 #include "analysis/AnalysisRun.h"
+#include "graph/export/GraphExport.h"
 #include "parsing/GraphParserPass.h"
-#include "parsing/Neo4jBuilder.h"
 #include "program/ModuleLoader.h"
 #include "graph/base/NodeManager.h"
 #include "subgraph/SubgraphManager.h"
@@ -21,16 +21,18 @@ int main(int argc, char** argv) {
         return 0;
     }
 
-    NodeManager *nodeMgr = new NodeManager();
-    SubgraphManager *subgraphMgr = new SubgraphManager();
+    // NodeManager *nodeMgr = new NodeManager();
+    // SubgraphManager *subgraphMgr = new SubgraphManager();
+    AnalysisRun run(*module);
+    GraphExport graph(run);
+    graph.exportGraph();
 
-    llvm::legacy::PassManager PM;
-    PM.add(new GraphParserPass(*nodeMgr));
-    // PM.add(new ControlFlowGraph(*nodeMgr, *subgraphMgr));
-    PM.run(*module);
+    // llvm::legacy::PassManager PM;
+    // PM.add(new GraphParserPass(*nodeMgr));
+    // // PM.add(new ControlFlowGraph(*nodeMgr, *subgraphMgr));
+    // PM.run(*module);
     return 0;
 
-    AnalysisRun run(*module);
 
     for (const auto &x : run.races())
         if (x.ffi)
