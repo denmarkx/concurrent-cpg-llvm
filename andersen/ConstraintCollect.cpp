@@ -1093,7 +1093,7 @@ void Andersen::addBlobLoad(NodeIndex blob, const Value *ptr, const Type *ty) {
   uint64_t size = _layout->getTypeStoreSize(const_cast<Type *>(ty));
   uint64_t step = _layout->getPointerSize();
 
-  for (uint64_t k = 0; k + step <= size; k = step) {
+  for (uint64_t k = 0; k + step <= size; k += step) {
     NodeIndex at = base;
     if (k) {
       at = nodeFactory.createValueNode();
@@ -1112,7 +1112,7 @@ void Andersen::addBlobStore(const Value *ptr, const Value *v) {
   uint64_t size = _layout->getTypeStoreSize(v->getType());
   uint64_t step = _layout->getPointerSize();
   
-  for (uint64_t k = 0; k + step <= size; k = step) {
+  for (uint64_t k = 0; k + step <= size; k += step) {
     NodeIndex at = base;
     if (k) {
       at = nodeFactory.createValueNode();

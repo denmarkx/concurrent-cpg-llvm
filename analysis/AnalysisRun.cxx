@@ -42,6 +42,8 @@ AnalysisRun::AnalysisRun(llvm::Module &m) {
 }
 
 void AnalysisRun::populate() {
+    _unmodeled.resize(_pta->objs.size());
+
     for (const Access &acc : _ls->getAccesses().all())
         _accessAt.try_emplace(acc.instr, &acc);
 
