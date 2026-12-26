@@ -33,9 +33,9 @@ int main() {
     AnalysisRun run(*module);
 
     for (const auto &x : run.races())
-        WARN("RACE: {}", x.where);
+        WARN("RACE [Flags={}]: {}", x.flags, x.where);
     for (const auto &x : run.atomicity())
-        WARN("ATOMICITY: {}", x.where);
+        WARN("ATOMICITY [Flags={}]: {}", x.flags, x.where);
 
     // MayRelations mr(analysis, _pts, res, memory, syncEvents, ls.getAccesses());
     // mr.run();

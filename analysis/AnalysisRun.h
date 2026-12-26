@@ -12,6 +12,14 @@
 #include "llvm/IR/DebugInfoMetadata.h"
 #include <vector>
 
+enum FindingFlag : unsigned {
+    MAY_ALIAS = 1u << 0,
+    SUMMARY_OBJ = 1u << 1,
+    MAY_LOCKED = 1u << 2,
+    MAY_HELD = 1u << 4,
+    UNMODELED = 1u << 5,
+};
+
 enum FindingType : uint8_t {
     RACE,
     ATOMICITY,
@@ -21,6 +29,7 @@ enum FindingType : uint8_t {
 struct Finding {
     FindingType type;
     size_t index;
+    unsigned int flags = 0;
     std::string where;
 };
 
@@ -34,6 +43,7 @@ public:
 
 private:
     std::string position(uint32_t instr) const;
+    unsigned int accessFlags(uint32_t a, uint32_t b, uint32_t obj) const;
 
 private:
     std::unique_ptr<ProgramAnalysis> _p;
@@ -46,6 +56,8 @@ private:
 
     llvm::BitVector _shared;
     std::vector<SyncEvent> _syncEvents;
+
+    llvm::DenseMap<uint32_t, const Access*> _accessAt;
 };
 
 inline std::string AnalysisRun::position(uint32_t instr) const {
