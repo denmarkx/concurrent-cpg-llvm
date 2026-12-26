@@ -38,13 +38,17 @@ void GraphNode::handleDebugMetadata() {
 }
 
 void GraphNode::handleDebugLocation(const llvm::DebugLoc &loc) {
-    if (!loc.get()) return;
+    const llvm::DILocation *d = loc.get();
+    if (!d) return;
+
+    while (d->getInlinedAt())
+        d = d->getInlinedAt();
     
     llvm::DIScope *scope = dyn_cast<llvm::DIScope>(loc.getScope());
     addProperties({
-        {NodeProperty::DBG_FILE, scope->getFilename().str()},
-        {NodeProperty::DBG_LINE, std::to_string(loc.getLine())},
-        {NodeProperty::DBG_COLUMN, std::to_string(loc.getCol())},
+        {NodeProperty::DBG_FILE, d->getFilename().str()},
+        {NodeProperty::DBG_LINE, std::to_string(d->getLine())},
+        {NodeProperty::DBG_COLUMN, std::to_string(d->getColumn())},
     });
 }
 

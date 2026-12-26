@@ -10,9 +10,17 @@
 
 namespace LLVMDebugUtil {
 
+    inline std::string_view getTagName(const std::unordered_map<llvm::dwarf::Tag, std::string_view> &table, unsigned int tag) {
+        auto it = table.find(llvm::dwarf::Tag(tag));
+        if (it != table.end())
+            return it->second;
+        llvm::StringRef n = llvm::dwarf::TagString(tag);
+        return n.empty() ? std::string_view("type") : std::string_view(n.data(), n.size());
+    }
+
     // https://llvm.org/docs/LangRef.html#dibasictype
     inline std::string getTypeStr(const llvm::DIType *type) {
-        return type->getName().str();
+        return type ? type->getName().str() : "void";
     }
 
     // https://llvm.org/docs/LangRef.html#dicompositetype    
@@ -27,7 +35,7 @@ namespace LLVMDebugUtil {
             {llvm::dwarf::Tag::DW_TAG_variant_part, "variant_part"},
         };
 
-        std::string typeString = std::string(DwarfTagCompositeString.at(type->getTag()));
+        std::string typeString = std::string(getTagName(DwarfTagCompositeString, type->getTag()));
         return typeString + " " + type->getName().str();
     }
 
@@ -49,7 +57,7 @@ namespace LLVMDebugUtil {
         };
 
         std::string typeString = "";
-        typeString += DwarfTagDerivedString.at(type->getTag());
+        typeString += getTagName(DwarfTagDerivedString, type->getTag());
 
         // For ptrs and refs, we don't do a space since we use symbols.
         if (type->getTag() != llvm::dwarf::Tag::DW_TAG_pointer_type &&
@@ -64,6 +72,8 @@ namespace LLVMDebugUtil {
                 typeString += getTypeStr(castTy);
             else
                 typeString += getTypeStr(baseType);
+        } else {
+            typeString += "void";
         }
 
         return typeString;
