@@ -42,6 +42,7 @@ public:
     std::vector<Finding> deadlocks() const;
 
 private:
+    void populate();
     std::string position(uint32_t instr) const;
     unsigned int accessFlags(uint32_t a, uint32_t b, uint32_t obj) const;
 
@@ -58,6 +59,7 @@ private:
     std::vector<SyncEvent> _syncEvents;
 
     llvm::DenseMap<uint32_t, const Access*> _accessAt;
+    llvm::BitVector _unmodeled;
 };
 
 inline std::string AnalysisRun::position(uint32_t instr) const {

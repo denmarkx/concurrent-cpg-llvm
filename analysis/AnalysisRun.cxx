@@ -33,8 +33,40 @@ AnalysisRun::AnalysisRun(llvm::Module &m) {
 
     _shared = std::move(computeSharedObjects(*_p, *_pta, _syncEvents));
 
+    populate();
+}
+
+void AnalysisRun::populate() {
     for (const Access &acc : _ls->getAccesses().all())
         _accessAt.try_emplace(acc.instr, &acc);
+
+    llvm::SmallVector<uint32_t, 32> work;
+    auto reach = [&](const llvm::SparseBitVector<> &pts) {
+        for (uint32_t loc : pts) {
+            uint32_t o = _pta->locs[loc].objectId;
+            if (_pta->objs[o].kind == ObjectKind::UNIVERSAL || _unmodeled.test(o))
+                continue;
+            _unmodeled.set(o);
+            work.push_back(o);
+        }
+    };
+
+    for (uint32_t i : _pta->unknownCalls) {
+        const auto *cs = llvm::dyn_cast<llvm::CallBase>(_p->getInstructions()[i]);
+        if (!cs)
+            continue;
+        for (const llvm::Use &a : cs->args()) {
+            if (a->getType()->isPointerTy())
+                reach(_pta->ptsOf(a.get()));
+        }
+    }
+
+    // ..there may still be something left in the wl
+    while (!work.empty()) {
+        uint32_t o = work.pop_back_val();
+        for (const auto &f : _pta->objs[o].fields)
+            reach(_pta->contentsOf(f.second));
+    }
 }
 
 std::vector<Finding> AnalysisRun::races() const {
@@ -92,6 +124,8 @@ unsigned int AnalysisRun::accessFlags(uint32_t a, uint32_t b, uint32_t obj) cons
         flags |= MAY_ALIAS;
     if (obj < _pta->objs.size() && !_pta->objs[obj].singleton)
         flags |= SUMMARY_OBJ;
+    if (obj < _unmodeled.size() && _unmodeled.test(obj))
+        flags |= UNMODELED;
 
     // TOOD: unmodeled and may locked
     return flags;
