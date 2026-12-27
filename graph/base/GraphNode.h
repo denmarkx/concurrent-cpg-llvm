@@ -51,6 +51,8 @@ public:
     void addEdge(const llvm::Value*, EdgeType, EdgePropertyMapType&&);
     void addEdge(const llvm::Value*, EdgeType);
 
+    bool hasEdge(const GraphNode &end, EdgeType type) const;
+
     void rebind(const llvm::Value *v) { _value = v; }
     const llvm::Value* getValue() const { return _value; }
 

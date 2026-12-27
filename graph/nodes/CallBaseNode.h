@@ -39,7 +39,8 @@ public:
             // Connection to parameter..if we can:
             if (callee && i < callee->arg_size()) {
                 ParameterNode &parameter = nodeMgr->getOrCreateNode<ParameterNode>(callee->getArg(i));
-                arg.addEdge(parameter, EdgeType::ARGUMENT_TO);
+                if (!arg.hasEdge(parameter, EdgeType::ARGUMENT_TO))
+                    arg.addEdge(parameter, EdgeType::ARGUMENT_TO);
             }
         }
     }
