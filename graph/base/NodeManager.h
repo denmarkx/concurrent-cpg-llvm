@@ -14,6 +14,7 @@ public:
     ~NodeManager();
 
     GraphNode& getOrCreateNode(const llvm::Value *value);
+    GraphNode* find(const llvm::Value *value) const { return _value2NodeMap.lookup(value); }
 
     const std::vector<const GraphNode*>& getAllNodes() const;
     unsigned int getNextID();

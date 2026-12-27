@@ -17,14 +17,12 @@ struct GraphData {
     GraphSink &sink;
 
     void node(const std::string &labels, const std::string &key, Properties p={}) {
-        INFO("new node");
         p.insert(p.begin(), base.begin(), base.end());
         sink.node(labels, prefix + key, p);
     }
 
     void edge(llvm::StringRef type, llvm::StringRef fromLabel, const std::string &from,
         llvm::StringRef toLabel, const std::string &to, Properties p={}) {
-        INFO("new edge");
         sink.edge(type, fromLabel, prefix + from, toLabel, prefix + to, p);
     }
 };
@@ -41,11 +39,26 @@ public:
 
 private:
     void createComponents();
+    void createMemoryLayer();
+    void createThreadSyncLayer();
 
+private:
     const Name getName(const GraphNode&) const;
+
+    void toValue(llvm::StringRef type, llvm::StringRef fromLabel,
+        const std::string &from, const llvm::Value *v, Properties props={});
+
+    void toInstr(llvm::StringRef type, llvm::StringRef fromLabel,
+        const std::string &from, uint32_t instr, Properties props={});
+
+    bool hasInstr(uint32_t instr) const;
+    const Name* getNodeNameOf(const llvm::Value *v);
 
 private:
     const AnalysisRun &_analysis;
     NodeManager _nodeMgr;
     BoltSink _sink;
+
+    GraphData _data{"", {}, _sink};
+    std::vector<Name> _names;
 };

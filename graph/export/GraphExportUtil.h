@@ -1,0 +1,68 @@
+#pragma once
+
+#include "analysis/MemoryModel.h"
+#include "analysis/MemoryModelRelations.h"
+#include "andersen/PointsToAnalysis.h"
+#include "graph/export/GraphSink.h"
+#include "llvm/Support/AtomicOrdering.h"
+#include <string>
+
+namespace {
+    const char *eventTypeName(EventKind k) {
+        static const char *names[] = {
+            "read",
+            "write",
+            "rmw",
+            "fence",
+            "start",
+            "exit",
+            "lib",
+            "init"
+        };
+        return names[static_cast<unsigned int>(k)];
+    }
+
+    const char *orderName(llvm::AtomicOrdering order) {
+        return order == llvm::AtomicOrdering::NotAtomic ? "na" : llvm::toIRString(order);
+    }
+
+    const char *objectKindName(ObjectKind k) {
+        switch (k) {
+            case ObjectKind::GLOBAL: return "global";
+            case ObjectKind::STACK: return "stack";
+            case ObjectKind::HEAP: return "heap";
+            case ObjectKind::FUNC: return "function";
+            case ObjectKind::STATIC: return "static";
+            case ObjectKind::UNIVERSAL: return "universal";
+        }
+        return "";
+    }
+
+    const char *mustRelName(uint8_t rel) {
+        static const char *names[] = {
+            "PO",
+            "RF",
+            "MO",
+            "SW"
+        };
+        return rel < 4 ? names[rel] : "MEMORY";
+    }
+
+    const char *mayRelName(MayRelation r) {
+        static const char *names[] = {
+            "MAY_SW",
+            "MAY_RF",
+            "MAY_MO",
+            "MUST_MO"
+        };
+        return names[static_cast<unsigned int>(r)];
+    }
+
+    inline std::string instKey(uint32_t instr) {
+        return "I:" + std::to_string(instr);
+    }
+
+    inline PropValue str(std::string s) {
+        return s.empty() ? PropValue{} : PropValue{std::move(s)};
+    }
+};
