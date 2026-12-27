@@ -394,14 +394,29 @@ void GraphExport::createThreadSyncLayer() {
     for (const Thread &t : tr.getAllThreads()) {
         std::string key = "T:" + std::to_string(t.id);
         uint32_t entry = t.entries.empty() ? ~0u : t.entries[0];
+        std::string location = t.site != ~0u ? loc(t.site, instrs) : "";
 
-        _data.node("Thread", key, {
+        std::string entryStr = entry == ~0u ? "" : funcName(p.getFunctions()[entry].f);
+        std::string locStr = location.empty() ? "" : ", spawned at " + location;
+        std::string countStr = t.m == Count::W ? " , many instances" : "";
+
+        Properties props = display(
+            threadName(t.id, tr, p),
+            "thread " + std::to_string(t.id) + ": "
+                + entryStr + locStr + countStr,
+            location
+        );
+
+        Properties threadProps = {
             {"entry", str(entry == ~0u ? "" : p.getFunctions()[entry].f->getName().str())},
             {"mu", std::string(t.m == Count::W ? "w" : "1")},
             {"fullJoin", t.fullJoin},
             {"groupJoined", t.aggregateJoined},
             {"recursive", t.recursive},
-        });
+        };
+
+        props.insert(props.end(), threadProps.begin(), threadProps.end());
+        _data.node("Thread", key, props);
 
         for (uint32_t b : t.joinBarrier)
             toInstr("JOIN_BARRIER", "Thread", key, b);
@@ -713,8 +728,12 @@ Properties GraphExport::getFindingProps(const Finding &f, const char *kind) cons
         title = name + ": " + f.where;
     } else {
         std::string on = f.object != ~0u ? _objNames[f.object] : "?";
-        // TODO..
+        name = std::string(kind) + " " + on;
+        title = std::string(kind) + " on " + on + ": " + f.where;
     }
+
+    if (f.ffi)
+        title += ", crosses languages";
 
     Properties props = display(
         name,
