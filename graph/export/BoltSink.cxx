@@ -45,8 +45,12 @@ bool BoltSink::end() {
                         names.insert(n);
             }
 
+            std::string set;
+            for (const std::string &n : names)
+                set += (set.empty() ? " SET " : ", ") + std::string("e.") + n + " = r." + n;
+
             execute("UNWIND $rows AS r MATCH (a:" + fromLabel + " {id: r.from}) MATCH (b:" +
-                toLabel + " {id: r.to}) CREATE (a)-[e:" + type + "]->(b) RETURN count(e)", part);
+                toLabel + " {id: r.to}) CREATE (a)-[e:" + type + "]->(b)" + set + " RETURN count(e)", part);
         }
     }
     return true;

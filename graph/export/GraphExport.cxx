@@ -332,7 +332,7 @@ void GraphExport::createMemoryLayer() {
         props.push_back({"offset", int64_t(offset)});
 
         _data.node("Location", "L:" + std::to_string(l), props);
-        _data.edge("FIELD_OF", "Location", "L:" + std::to_string(l), "MemObject", "O:" + std::to_string(pta.locs[l].objectId));
+        _data.edge("FIELD_OF", "Location", "L:" + std::to_string(l), "MemoryObject", "O:" + std::to_string(pta.locs[l].objectId));
     }
 
     for (const Access &a : locks.getAccesses().all()) {
