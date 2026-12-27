@@ -119,6 +119,8 @@ void GraphExport::exportGraph() {
                 _nodeMgr.getOrCreateNode(f);
     }
 
+    GraphParserPass::finishNames(_nodeMgr);
+
     createComponents();
     createFFICrossings();
     createMemoryLayer();

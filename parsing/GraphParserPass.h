@@ -16,12 +16,10 @@ public:
     GraphParserPass(NodeManager &nodeMgr, KeepF keep = nullptr, bool allGlobals = true)
         : llvm::ModulePass(ID), _nodeMgr(nodeMgr), _keep(std::move(keep)), _allGlobals(allGlobals) {}
     bool runOnModule(llvm::Module&) override;
+    static void finishNames(NodeManager &nodeMgr);
 
 public:
     static char ID;
-
-private:
-    void finishNames(NodeManager &nodeMgr);
 
 private:
     NodeManager &_nodeMgr;
