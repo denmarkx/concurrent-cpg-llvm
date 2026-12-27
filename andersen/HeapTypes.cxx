@@ -52,6 +52,52 @@ std::optional<std::array<uint64_t, 3>> HeapTypes::arrayIn(llvm::Type *t, uint64_
     return found;
 }
 
+std::optional<std::array<uint64_t, 3>> HeapTypes::spanIn(const llvm::MDNode *n, uint64_t off) const {
+    uint64_t base = 0;
+    for (unsigned depth = 0; isStructNode(n) && depth < 16; depth++) {
+        unsigned members = (n->getNumOperands() - 1) / 2;
+        const llvm::MDNode *in = nullptr;
+        uint64_t start = 0;
+        uint64_t end = 0;
+
+        for (unsigned i = 0; i < members; i++) {
+            auto *c = llvm::mdconst::dyn_extract<llvm::ConstantInt>(n->getOperand(2 + 2 * i));
+            if (!c)
+                return std::nullopt;
+
+            uint64_t offset = base + c->getZExtValue();
+            if (offset > off)
+                break;
+
+            in = dyn_cast<llvm::MDNode>(n->getOperand(1 + 2 * i));
+            start = offset;
+            end = 0;
+            for (unsigned j = i + 1; j < members; j++) {
+                auto *d = llvm::mdconst::dyn_extract<llvm::ConstantInt>(n->getOperand(2 + 2 * j));
+                if (d && base + d->getZExtValue() > offset) {
+                    end = base + d->getZExtValue();
+                    break;
+                }
+            }
+        }
+
+        if (!in || !end)
+            return std::nullopt;
+
+        if (isStructNode(in)) {
+            n = in;
+            base = start;
+            continue;
+        }
+
+        uint64_t sz = scalarSize(in);
+        if (sz && end - start > sz)
+            return std::array<uint64_t, 3>{start, end, sz};
+        return std::nullopt;
+    }
+    return std::nullopt;
+}
+
 bool HeapTypes::aggregateStartsWith(llvm::Type *outer, llvm::Type *inner) {
     for (llvm::Type *t = outer; t;) {
         if (t == inner)
@@ -191,5 +237,7 @@ const HeapLayout* HeapTypes::layoutOf(const llvm::Value *site) {
 std::optional<std::array<uint64_t, 3>> HeapTypes::memberAt(const HeapLayout &l, uint64_t at) const {
     if (l.type)
         return arrayIn(l.type, at, _dl);
+    if (l.tbaa)
+        return spanIn(l.tbaa, at);
     return std::nullopt;
 }

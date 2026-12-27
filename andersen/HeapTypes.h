@@ -36,6 +36,7 @@ public:
 
 private:
     std::optional<std::array<uint64_t, 3>> arrayIn(llvm::Type *t, uint64_t off, const llvm::DataLayout &dl) const;
+    std::optional<std::array<uint64_t, 3>> spanIn(const llvm::MDNode *n, uint64_t off) const;
     bool aggregateStartsWith(llvm::Type*, llvm::Type*);
 
 private:
