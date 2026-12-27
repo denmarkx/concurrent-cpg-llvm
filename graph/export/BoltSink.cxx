@@ -27,7 +27,8 @@ bool BoltSink::end() {
             std::vector<Properties> part(rows.begin() + k,
                 rows.begin() + std::min(rows.size(), k + batch));
 
-            execute("UNWIND $rows AS r CREATE (n:Test) SET n = r RETURN count(n)", part);
+            execute("UNWIND $rows AS r CREATE (n:" + labelsOf(label) +
+                ") SET n = r RETURN count(n)", part);
         }
     }
 
@@ -44,8 +45,8 @@ bool BoltSink::end() {
                         names.insert(n);
             }
 
-            // execute("UNWIND $rows AS r MATCH (a:" + fromLabel + " {id: r.from}) MATCH (b:" +
-                // toLabel + " {id: r.to} CREATE (a)-[e:" + type + "]->(b) RETURN count(e)", part);
+            execute("UNWIND $rows AS r MATCH (a:" + fromLabel + " {id: r.from}) MATCH (b:" +
+                toLabel + " {id: r.to}) CREATE (a)-[e:" + type + "]->(b) RETURN count(e)", part);
         }
     }
     return true;
@@ -59,4 +60,13 @@ bool BoltSink::execute(const std::string &cypher, const std::vector<Properties> 
 
 bool BoltSink::schema(const std::string &label) {
     return false;
+}
+
+std::string BoltSink::labelsOf(llvm::StringRef label) {
+    llvm::SmallVector<llvm::StringRef, 2> parts;
+    label.split(parts, ":");
+    std::string out;
+    for (llvm::StringRef p : parts)
+        out += (out.empty() ? "`" : ":`") + p.str() + "`";
+    return out;
 }

@@ -135,7 +135,7 @@ void GraphExport::createComponents() {
         if (!n->getName().empty())
             props.push_back({"name", n->getName()});
 
-        data.node(labels, "k", props);
+        data.node(labels, name.key, props);
     }
 
     /*

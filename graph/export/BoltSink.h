@@ -18,6 +18,8 @@ private:
     bool execute(const std::string &cypher, const std::vector<Properties> &rows={});
     bool schema(const std::string &label);
 
+    std::string labelsOf(llvm::StringRef label);
+
 private:
     std::map<std::string, std::vector<Properties>> _nodes;
     std::map<std::tuple<std::string, std::string, std::string>, std::vector<Properties>> _edges;
