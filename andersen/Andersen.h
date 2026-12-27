@@ -220,6 +220,13 @@ public:
   const llvm::DenseMap<NodeIndex, AndersPtsSet> &getPtsGraph() const { return ptsGraph; }
   static bool isKnownExternal(llvm::StringRef name);
 
+  llvm::DenseMap<const llvm::Function*, int> _allocWrappers;
+  std::map<std::pair<const llvm::Value*, int64_t>, std::vector<const llvm::Function*>> _hookTargets;
+  std::pair<const llvm::Value*, int64_t> cellKey(const llvm::Value *p) const;
+
+  void computeAllocWrappers(const llvm::Module&);
+  bool isAllocCallee(const llvm::CallBase &cs, int *reallocArg) const;
+
   void runConstraintSolver();
   void dump() const;
 };

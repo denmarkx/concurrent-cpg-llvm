@@ -578,3 +578,158 @@ llvm::SmallVector<const llvm::Function*, 4> Andersen::getVirtualTargets(const ll
   }
   return out;
 }
+
+static const Value *stripRet(const Value *v) {
+  return v->stripPointerCasts();
+}
+
+bool Andersen::isAllocCallee(const CallBase &cs, int *reallocArg) const {
+  *reallocArg = -1;
+  const Value *callee = cs.getCalledOperand()->stripPointerCasts();
+  const Function *f = dyn_cast<Function>(callee);
+
+  // a fn pointer in a global initialized with an allocator
+  if (!f)
+    if (auto *ld = dyn_cast<LoadInst>(callee))
+      if (auto *g = dyn_cast<GlobalVariable>(ld->getPointerOperand()->stripPointerCasts()))
+        if (g->hasInitializer())
+          f = dyn_cast<Function>(g->getInitializer()->stripPointerCasts());
+
+  // an fn ptr in an allocator table  
+  if (!f)
+    if (auto *ld = dyn_cast<LoadInst>(callee)) {
+      auto it = _hookTargets.find(cellKey(ld->getPointerOperand()));
+      if (it == _hookTargets.end() || it->second.empty())
+        return false;
+      for (const Function *t : it->second)
+        if (!t || (!_allocWrappers.count(t) && !(t->isDeclaration() && lookupName(mallocFuncs, t->getName().str().c_str()))))
+          return false;
+      return true;
+    }
+  if (!f)
+    return false;
+  if (auto w = _allocWrappers.find(f); w != _allocWrappers.end()) {
+    if (w->second >= 0 && unsigned(w->second) < cs.arg_size())
+      if (auto *a = dyn_cast<Argument>(cs.getArgOperand(w->second)->stripPointerCasts()))
+        *reallocArg = a->getArgNo();
+    return true;
+  }
+  if (!f->isDeclaration())
+    return _primitives && _primitives->isAllocator(*f);
+  StringRef n = f->getName();
+  bool realloc = lookupName(reallocFuncs, n.str().c_str());
+  if (realloc && cs.arg_size() > 0)
+    if (auto *a = dyn_cast<Argument>(cs.getArgOperand(0)->stripPointerCasts()))
+      *reallocArg = a->getArgNo();
+  return realloc || (lookupName(mallocFuncs, n.str().c_str()) && n != "posix_memalign") ||
+         (_primitives && _primitives->isAllocator(*f));
+}
+
+std::pair<const Value *, int64_t> Andersen::cellKey(const Value *p) const {
+  const DataLayout &dl = *_layout;
+  APInt off(dl.getIndexTypeSizeInBits(p->getType()), 0);
+  const Value *base = p->stripAndAccumulateConstantOffsets(dl, off, true);
+  return {base, off.getSExtValue()};
+}
+
+void Andersen::computeAllocWrappers(const Module &M) {
+  for (const Function &f : M)
+    for (const BasicBlock &b : f)
+      for (const Instruction &i : b)
+        if (auto *st = dyn_cast<StoreInst>(&i))
+          if (st->getValueOperand()->getType()->isPointerTy()) {
+            auto k = cellKey(st->getPointerOperand());
+            if (!isa<GlobalVariable>(k.first))
+              continue;
+            const Value *v = st->getValueOperand()->stripPointerCasts();
+            if (isa<ConstantPointerNull>(v))
+              continue;
+            _hookTargets[k].push_back(dyn_cast<Function>(v));
+          }
+
+  // recursively check if this has no mem effects and is just a wrapper
+  // if there's some odd reason why any actual code would exceed a depth of 4, then
+  // an alternative is just to write this in an iterative solution
+  std::function<bool(const Value *, unsigned)> harmless = [&](const Value *v, unsigned depth) {
+    if (depth > 4)
+      return false;
+    for (const User *u : v->users()) {
+      if (isa<ReturnInst>(u) || isa<ICmpInst>(u))
+        continue;
+      if (isa<CastInst>(u) || isa<PHINode>(u) || isa<SelectInst>(u)) {
+        if (!harmless(u, depth + 1))
+          return false;
+        continue;
+      }
+      if (auto *gep = dyn_cast<GetElementPtrInst>(u); gep && gep->getPointerOperand() == v) {
+        if (!harmless(u, depth + 1))
+          return false;
+        continue;
+      }
+      if (auto *st = dyn_cast<StoreInst>(u)) {
+        if (st->getValueOperand() == v || typeContainsPointer(st->getValueOperand()->getType()))
+          return false;
+        continue;
+      }
+      if (auto *cb = dyn_cast<CallBase>(u)) {
+        const Function *g = cb->getCalledFunction();
+        if (g && g->isDeclaration() && !g->isIntrinsic() && !cb->isCallee(&*cb->op_begin()) &&
+            !lookupName(mallocFuncs, g->getName().str().c_str()))
+          continue;
+        if (g && g->isIntrinsic() && (g->getName().starts_with("llvm.lifetime") || g->getName().starts_with("llvm.dbg")))
+          continue;
+        return false;
+      }
+      return false;
+    }
+    return true;
+  };
+
+  bool changed = true;
+  while (changed) {
+    changed = false;
+    for (const Function &f : M) {
+      if (f.isDeclaration() || _allocWrappers.count(&f) || !f.getReturnType()->isPointerTy())
+        continue;
+      int param = -1;
+      bool ok = true, any = false;
+      for (const BasicBlock &b : f) {
+        auto *ret = dyn_cast<ReturnInst>(b.getTerminator());
+        if (!ret || !ok)
+          continue;
+
+        // unfortunately this isn't so simple
+        // because we cant assume that ret is just one value  
+        SmallVector<const Value *, 4> work{ret->getReturnValue()};
+        SmallPtrSet<const Value *, 8> seen;
+        while (!work.empty() && ok) {
+          const Value *v = stripRet(work.pop_back_val());
+          if (!v || !seen.insert(v).second || isa<ConstantPointerNull>(v))
+            continue;
+          if (auto *phi = dyn_cast<PHINode>(v)) {
+            for (const Value *in : phi->incoming_values()) work.push_back(in);
+            continue;
+          }
+          if (auto *sel = dyn_cast<SelectInst>(v)) {
+            work.push_back(sel->getTrueValue());
+            work.push_back(sel->getFalseValue());
+            continue;
+          }
+          auto *cb = dyn_cast<CallBase>(v);
+          int r = -1;
+          if (!cb || !isAllocCallee(*cb, &r) || !harmless(cb, 0)) {
+            ok = false;
+            break;
+          }
+          if (r >= 0)
+            param = r;
+          any = true;
+        }
+      }
+      if (ok && any) {
+        _allocWrappers[&f] = param;
+        changed = true;
+      }
+    }
+  }
+}

@@ -4,6 +4,7 @@
 #include "NodeMapUtil.h"
 #include "program/OperationSummary.h"
 
+#include "llvm/ADT/StringSet.h"
 #include "llvm/Analysis/ValueTracking.h"
 #include "llvm/IR/Constants.h"
 #include "llvm/IR/GlobalAlias.h"
@@ -22,6 +23,7 @@ using namespace llvm;
 void Andersen::collectConstraints(const Module &M) {
   _layout = &M.getDataLayout();
   computeUserCode(M);
+  computeAllocWrappers(M);
 
   // First, the universal ptr points to universal obj, and the universal obj
   // points to itself
@@ -158,10 +160,20 @@ void Andersen::collectConstraintsForGlobals(const Module &M) {
     } else {
       // Defined in another translation unit (or replaceable at link time): its
       // contents are unknown, and code we cannot see knows its address.
-      constraints.emplace_back(AndersConstraint::COPY, gObj,
-                               nodeFactory.getUniversalPtrNode());
-      constraints.emplace_back(AndersConstraint::COPY, nodeFactory.getUniversalPtrNode(),
-                               nodeFactory.getValueNodeFor(&globalVal));
+      // a declared ptr global can pt to memory of its own outside the program
+      // so we'll keep that away from universal
+      if (globalVal.isDeclaration() && typeContainsPointer(globalVal.getValueType())) {
+        NodeIndex outside = nodeFactory.createObjectNode();
+        NodeIndex outsidePtr = nodeFactory.createValueNode();
+        constraints.emplace_back(AndersConstraint::ADDR_OF, outsidePtr, outside);
+        constraints.emplace_back(AndersConstraint::COPY, gObj, outsidePtr);
+        constraints.emplace_back(AndersConstraint::COPY, outside, outsidePtr);
+      } else {
+        constraints.emplace_back(AndersConstraint::COPY, gObj,
+                                 nodeFactory.getUniversalPtrNode());
+        constraints.emplace_back(AndersConstraint::COPY, nodeFactory.getUniversalPtrNode(),
+                                 nodeFactory.getValueNodeFor(&globalVal));
+      }
     }
   }
 }
@@ -730,6 +742,22 @@ void Andersen::addConstraintForCallee(const CallBase *cs, const Function *callee
   if (addConstraintForPrimitive(cs, callee) && callee->isDeclaration())
     return;
 
+  // allocation wrappers:
+  if (auto w = _allocWrappers.find(callee); w != _allocWrappers.end()) {
+    if (typeContainsPointer(cs->getType())) {
+      NodeIndex ret = nodeFactory.getValueNodeFor(cs);
+      if (ret != AndersNodeFactory::InvalidIndex) {
+        constraints.emplace_back(AndersConstraint::ADDR_OF, ret, nodeFactory.createObjectNode(cs));
+        if (w->second >= 0 && unsigned(w->second) < cs->arg_size()) {
+          NodeIndex old = nodeFactory.getValueNodeFor(cs->getArgOperand(w->second));
+          if (old != AndersNodeFactory::InvalidIndex) {
+            constraints.emplace_back(AndersConstraint::COPY, ret, old);
+          }
+        }
+      }
+    }
+  }
+
   // allocators also get special treatment here directly.
   if (!callee->isDeclaration() && _primitives && _primitives->isAllocator(*callee)) {
     if (typeContainsPointer(cs->getType())) {
@@ -764,6 +792,47 @@ void Andersen::addConstraintForUnknownCall(const CallBase *cs) {
   unknownCalls.insert(cs);
 
   NodeIndex univIndex = nodeFactory.getUniversalPtrNode();
+
+  // TODO: should move to extlib?
+  static const llvm::StringSet<> retainers = {"putenv", "setvbuf", "setbuf", "setbuffer", "setlinebuf",
+      "pthread_setspecific", "atexit", "on_exit", "signal", "sigaction", "bsd_signal", "sysv_signal",
+      "__sysv_signal", "tsearch", "tfind", "hsearch", "hsearch_r", "insque", "setjmp", "_setjmp",
+      "sigsetjmp", "__sigsetjmp", "makecontext", "swapcontext", "getcontext", "setcontext", "dl_iterate_phdr"};
+  const Function *lib = cs->getCalledFunction();
+
+  // sigaction copies *act and keeps the handler in the 1st field
+  // ..but the handler escapes???
+  if (lib && lib->isDeclaration() && (lib->getName() == "sigaction" || lib->getName() == "__sigaction") &&
+      cs->arg_size() >= 3) {
+    NodeIndex act = nodeFactory.getValueNodeFor(cs->getArgOperand(1));
+    NodeIndex old = nodeFactory.getValueNodeFor(cs->getArgOperand(2));
+    if (act != AndersNodeFactory::InvalidIndex) {
+      NodeIndex handler = nodeFactory.createValueNode();
+      constraints.emplace_back(AndersConstraint::LOAD, handler, act);
+      addConstraint(AndersConstraint::COPY, univIndex, handler);
+    }
+    if (old != AndersNodeFactory::InvalidIndex)
+      constraints.emplace_back(AndersConstraint::STORE, old, univIndex);
+    return;
+  }
+  if (lib && lib->isDeclaration() && !retainers.contains(lib->getName())) {
+    NodeIndex retIndex = typeContainsPointer(cs->getType()) ? nodeFactory.getValueNodeFor(cs) : AndersNodeFactory::InvalidIndex;
+    if (retIndex != AndersNodeFactory::InvalidIndex)
+      constraints.emplace_back(AndersConstraint::ADDR_OF, retIndex, nodeFactory.createObjectNode(cs));
+    for (const Use &arg : cs->args()) {
+      if (!typeContainsPointer(arg->getType()))
+        continue;
+      NodeIndex argIndex = nodeFactory.getValueNodeFor(arg);
+      if (argIndex == AndersNodeFactory::InvalidIndex)
+        continue;
+      if (isa<Function>(arg->stripPointerCasts()))
+        addConstraint(AndersConstraint::COPY, univIndex, argIndex);
+      else if (retIndex != AndersNodeFactory::InvalidIndex)
+        addConstraint(AndersConstraint::COPY, retIndex, argIndex);
+    }
+    return;
+  }
+
   for (const Use &arg : cs->args()) {
     if (!typeContainsPointer(arg->getType()))
       continue;

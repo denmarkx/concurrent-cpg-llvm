@@ -946,6 +946,8 @@ void Andersen::solveConstraints() {
         auto geps = cNode->geps();
 
         for (auto v : delta) {
+          if (v == nodeFactory.getNullObjectNode())
+            continue;
           NodeIndex vRep = nodeFactory.getMergeTarget(v);
           for (auto const &dst : loads) {
             NodeIndex tgtNode = nodeFactory.getMergeTarget(dst.dst);
