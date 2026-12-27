@@ -186,8 +186,8 @@ void GraphExport::createMemoryLayer() {
         const PtsObj &po = pta.objs[o];
         std::string key = "O:" + std::to_string(o);
         _data.node("MemoryObject", key, {
-            {"kind", "todo"},
-            {"site", "todo"},
+            {"kind", std::string(objectKindName(po.kind))},
+            {"site", str(pta.getObjectName(o))},
             {"singleton", po.singleton},
             {"collapsed", po.collapsed},
         });
@@ -196,7 +196,7 @@ void GraphExport::createMemoryLayer() {
             if (i < instrs.size() && _nodeMgr.find(instrs[i]))
                 _data.edge("ALLOCATED_AT", "MemoryObject", key, "Instruction", "I:" + std::to_string(i));
         } else if (po.site && llvm::isa<llvm::GlobalValue>(po.site)) {
-            // TODO
+            toValue("ALLOCATED_AT", "MemoryObject", key, po.site);
         }
     }
 
@@ -257,12 +257,21 @@ void GraphExport::createThreadSyncLayer() {
         uint32_t entry = t.entries.empty() ? ~0u : t.entries[0];
 
         _data.node("Thread", key, {
-            {"entry", "todo"},
+            {"entry", str(entry == ~0u ? "" : p.getFunctions()[entry].f->getName().str())},
             {"mu", std::string(t.m == Count::W ? "w" : "1")},
             {"fullJoin", t.fullJoin},
             {"groupJoined", t.aggregateJoined},
             {"recursive", t.recursive},
         });
+
+        for (uint32_t b : t.joinBarrier)
+            toInstr("JOIN_BARRIER", "Thread", key, b);
+        if (t.site != ~0u)
+            toInstr("SPAWNED_AT", "Thread", key, t.site);
+        if (t.parent != ~0u)
+            _data.edge("CHILD_OF", "Thread", key, "Thread", "T:" + std::to_string(t.parent));
+        for (uint32_t f : t.entries)
+            _data.edge("ENTRY", "Thread", key, "Function", getNodeNameOf(p.getFunctions()[f].f)->key);
     }
 
     for (uint32_t k=0; k < events.size(); k++) {
@@ -270,10 +279,11 @@ void GraphExport::createThreadSyncLayer() {
         std::string key = "S:" + std::to_string(k);
 
         _data.node("SyncEvent", key, {
-            {"kind", "TODO"},
+            {"kind", syncKindName(e.kind)},
             {"step", int64_t(e.step)},
             {"strong", e.strong},
             {"singleCallee", e.hasSingleCallee},
+            {"row", str(e.op ? e.op->symbol : "")},
         });
         toInstr("AT", "SyncEvent", key, e.instr);
 
@@ -298,6 +308,11 @@ void GraphExport::createThreadSyncLayer() {
             toValue("THREAD_DATA", "SyncEvent", key, getArgOf(e, Role::DATA));
             toValue("THREAD_HANDLE", "SyncEvent", key, getArgOf(e, Role::DATA));
         }
+
+        if (e.kind == SyncKind::LOCK || e.kind == SyncKind::TRYLOCK || e.kind == SyncKind::RDLOCK)
+            toValue("LOCK", "SyncEvent", key, getArgOf(e, Role::OBJECT));
+        if (e.kind == SyncKind::UNLOCK)
+            toValue("UNLOCK", "SyncEvent", key, getArgOf(e, Role::OBJECT));
     }
 }
 

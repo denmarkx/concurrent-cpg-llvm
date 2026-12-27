@@ -22,6 +22,28 @@ namespace {
         return names[static_cast<unsigned int>(k)];
     }
 
+    const char *syncKindName(SyncKind k) {
+        static const char *names[] = {
+            "no_sync",
+            "spawn",
+            "atomic",
+            "join",
+            "lock",
+            "unlock",
+            "trylock",
+            "rdlock",
+            "cond_wait",
+            "cond_signal",
+            "sem_init",
+            "sem_wait",
+            "sem_post",
+            "barrier_init",
+            "barrier_wait",
+            "once"
+        };
+        return names[static_cast<unsigned int>(k)];
+    }
+
     const char *orderName(llvm::AtomicOrdering order) {
         return order == llvm::AtomicOrdering::NotAtomic ? "na" : llvm::toIRString(order);
     }

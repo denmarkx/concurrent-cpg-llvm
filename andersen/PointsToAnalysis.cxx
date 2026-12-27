@@ -4,6 +4,7 @@
 #include "llvm/ADT/SparseBitVector.h"
 #include "llvm/IR/GlobalValue.h"
 #include "llvm/IR/GlobalVariable.h"
+#include "llvm/IR/InstrTypes.h"
 #include "llvm/IR/Instructions.h"
 
 static bool checkMerge(const llvm::Value *site, unsigned int stride) {
@@ -131,4 +132,23 @@ ObjectKind PointsToAnalysis::kindOf(const llvm::Value *site, NodeIndex base) con
         return ObjectKind::STACK;
 
     return ObjectKind::HEAP;
+}
+
+std::string PointsToAnalysis::getObjectName(uint32_t objectId) const {
+    const PtsObj &obj = objs[objectId];
+    if (!obj.site)
+        return obj.kind == ObjectKind::UNIVERSAL ? "<universal>" : "";
+
+    std::string s;
+    if (const auto *i = llvm::dyn_cast<llvm::Instruction>(obj.site)) {
+        s = i->getFunction()->getName().str() + ":";
+        if (i->hasName())
+            s += "%" + i->getName().str();
+        else if (const auto *cb = llvm::dyn_cast<llvm::CallBase>(i); cb && cb->getCalledFunction())
+            s += "call " + cb->getCalledFunction()->getName().str();
+        else
+            s += i->getOpcodeName();
+        return s;
+    }
+    return obj.site->getName().str();
 }
