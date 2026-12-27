@@ -20,6 +20,7 @@
 #include "graph/export/GraphExportUtil.h"
 #include <algorithm>
 #include <string>
+#include <variant>
 
 void GraphExport::exportGraph() {
     const ProgramAnalysis &p = _analysis.program();
@@ -141,6 +142,16 @@ void GraphExport::createComponents() {
         if (!n->getName().empty())
             props.push_back({"name", n->getName()});
 
+        std::vector<std::pair<std::string, PropValue>> own;
+        for (const auto &[k, v] : n->getProperties()) {
+            if (PropValue c = convert(k, toStringView(v)); !std::holds_alternative<std::monostate>(c))
+                own.push_back({std::string(node_property_string(k)), std::move(c)});
+        }
+        std::sort(own.begin(), own.end(), [](const auto &a, const auto &b) {
+            return a.first < b.first;
+        });
+        props.insert(props.end(), own.begin(), own.end());
+
         _data.node(labels, name.key, props);
     }
 
@@ -163,8 +174,12 @@ void GraphExport::createComponents() {
                 continue; // missing????
 
             const Name &to = _names[e.end];
-            
+
             Properties props;
+            for (const auto &[k, v] : e.properties) {
+                if (PropValue c = convert(k, toStringView(v)); !std::holds_alternative<std::monostate>(c))
+                    props.push_back({std::string(edge_property_string(k)), std::move(c)});
+            }
 
             _data.edge(edge_type_string(e.type), from.label, from.key, to.label, to.key, props);
         }

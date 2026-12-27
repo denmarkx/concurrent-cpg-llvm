@@ -3,6 +3,7 @@
 #include "analysis/MemoryModel.h"
 #include "analysis/MemoryModelRelations.h"
 #include "andersen/PointsToAnalysis.h"
+#include "graph/base/GraphInfo.h"
 #include "graph/export/GraphSink.h"
 #include "llvm/Support/AtomicOrdering.h"
 #include <string>
@@ -90,5 +91,27 @@ namespace {
 
     inline PropValue opt(uint32_t v) {
         return v == ~0u ? PropValue{} : PropValue{int64_t(v)};
+    }
+
+    inline PropValue convert(NodeProperty k, std::string_view v) {
+        if (v.empty()) return {};
+        if (isIntegerProperty(k)) {
+            int64_t n;
+            if (!llvm::StringRef(v.data(), v.size()).getAsInteger(10, n))
+                return n;
+        }
+        if (isBooleanProperty(k))
+            return v == "true";
+        return std::string(v);
+    }
+
+    inline PropValue convert(EdgeProperty k, std::string_view v) {
+        if (v.empty()) return {};
+        if (isIntegerProperty(k)) {
+            int64_t n;
+            if (!llvm::StringRef(v.data(), v.size()).getAsInteger(10, n))
+                return n;
+        }
+        return std::string(v);
     }
 };

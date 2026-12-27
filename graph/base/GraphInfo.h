@@ -302,3 +302,20 @@ inline bool alwaysCreateNodeType(NodeType nodeType) {
 
     return std::binary_search(std::begin(AlwaysGenerate), std::end(AlwaysGenerate), nodeType);
 }
+
+inline bool isIntegerProperty(NodeProperty p) {
+    return p == NodeProperty::DBG_LINE ||
+        p == NodeProperty::DBG_COLUMN ||
+        p == NodeProperty::ARGUMENT_IDX;
+}
+
+inline bool isIntegerProperty(EdgeProperty p) {
+    return p == EdgeProperty::ARGUMENT_INDEX;
+}
+
+inline bool isBooleanProperty(NodeProperty p) {
+    return p == NodeProperty::NON_NULL ||
+        p == NodeProperty::READ_ONLY ||
+        p == NodeProperty::WRITE_ONLY ||
+        p == NodeProperty::STRUCT_RET;
+}
