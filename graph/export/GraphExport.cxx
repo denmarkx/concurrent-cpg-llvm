@@ -71,6 +71,11 @@ void GraphExport::exportGraph() {
         wantInstr(e.via);
     }
 
+    for (const auto v : {_analysis.deadlocks(), _analysis.atomicity(), _analysis.deadlocks()})
+        for (const Finding &f : v)
+            for (const WitnessAccess &w : f.accesses)
+                wantInstr(w.instr);
+
     while (!work.empty()) {
         const FunctionInfo &fi = p.getFunctions()[work.back()];
         work.pop_back();
@@ -111,7 +116,8 @@ void GraphExport::exportGraph() {
     createMemoryLayer();
     createThreadSyncLayer();
     createRC11();
-    createFindings();
+    createRAFindings();
+    createDLFindings();
     _sink.end();
 }
 
@@ -233,7 +239,7 @@ void GraphExport::createMemoryLayer() {
         return instr ? p.getInstrId(instr) : ~0u;
     };
 
-    std::vector<std::string> objName(pta.objs.size());
+    _objNames.reserve(pta.objs.size());
     for (uint32_t o=0; o < pta.objs.size(); o++) {
         const PtsObj &po = pta.objs[o];
         const GraphNode *n = po.site ? _nodeMgr.find(po.site) : nullptr;
@@ -243,17 +249,9 @@ void GraphExport::createMemoryLayer() {
             : alloca ? (alloca->hasVariable() ? alloca->getName() : "")
             : n && !llvm::isa<llvm::Instruction>(po.site) ? n->getName() : "";
 
-        objName[o] = llvm::StringRef(v).trim().empty() || v == "heap " ?
+        _objNames[o] = llvm::StringRef(v).trim().empty() || v == "heap " ?
             std::string(objectKindName(po.kind)) + " " + std::to_string(o) : v;
     }
-
-    auto locName = [&](uint32_t loc) {
-        if (loc >= pta.locs.size())
-            return std::string("?");
-
-        uint64_t offset = pta.locs[loc].offset;
-        return objName[pta.locs[loc].objectId] + (offset ? "+" + std::to_string(offset) : "");
-    };
 
     for (uint32_t o = 0; o < pta.objs.size(); o++) {
         const PtsObj &po = pta.objs[o];
@@ -266,8 +264,8 @@ void GraphExport::createMemoryLayer() {
         std::string location = site ? loc(siteInstr(o), instrs) : "?";
 
         Properties props = display(
-            objName[o],
-            objName[o].rfind(kind, 0) == 0 ? "" : kind + " " + objName[o],
+            _objNames[o],
+            _objNames[o].rfind(kind, 0) == 0 ? "" : kind + " " + _objNames[o],
             location
         );
 
@@ -294,7 +292,7 @@ void GraphExport::createMemoryLayer() {
         uint64_t offset = pta.locs[l].offset;
         Properties props = display(
             locName(l),
-            offset ? objName[pta.locs[l].objectId] + " + " + std::to_string(offset) + " bytes" : ""
+            offset ? _objNames[pta.locs[l].objectId] + " + " + std::to_string(offset) + " bytes" : ""
         );
         props.push_back({"offset", int64_t(offset)});
 
@@ -536,7 +534,7 @@ void GraphExport::createRC11() {
     }
 }
 
-void GraphExport::createFindings() {
+void GraphExport::createRAFindings() {
     const PointsToAnalysis &pta = _analysis.pointsTo();
 
     auto accessFinding = [&](const Finding &f, const char *label, const char *kind, const std::string &key) {
@@ -571,31 +569,74 @@ void GraphExport::createFindings() {
 
     for (uint32_t k=0; k < _analysis.atomicity().size(); k++)
         accessFinding(_analysis.atomicity()[k], "Atomicity", "atomicity", "A:" + std::to_string(k));
+}
 
+void GraphExport::createDLFindings() {
+    const ProgramAnalysis &p = _analysis.program();
+    const ThreadResolver &tr = _analysis.threads();
     const LockOrder &order = _analysis.lockOrder();
+    const Lockset &locks = _analysis.locks();
+    const auto instrs = p.getInstructions();
+
+    auto lockOrder = [&](const std::string &key, uint32_t from, uint32_t to,
+        uint32_t at, uint32_t via, uint32_t thread, bool mustHeld) {
+
+        std::string location = loc(at, instrs);
+        std::string atName = (location.empty() ? "" : " at " + location);
+        std::string threadStr = (thread != ~0u ? " (" + threadName(thread, tr, p) + ")" :  "");
+
+        Properties props = display(
+            locName(from) + "->" + locName(to), "holds " + locName(from) + ", takes" + 
+            locName(to) + atName + threadStr,
+            location
+        );
+
+        props.push_back({"mustHeld", mustHeld});
+        _data.node("LockOrder", key, props);
+        _data.edge("FROM", "LockOrder", key, "Location", "L:" + std::to_string(from));
+        _data.edge("TO", "LockOrder", key, "Location", "L:" + std::to_string(to));
+        
+        toInstr("AT", "LockOrder", key, at);
+        if (via != ~0u && via != at)
+            toInstr("VIA", "LockOrder", key, at);
+
+        if (thread != ~0u)
+            _data.edge("IN_THREAD", "LockOrder", key, "Thread", "T:" + std::to_string(thread));
+    };
+
     for (uint32_t k=0; k < order.edges().size(); k++) {
         const LockEdge &e = order.edges()[k];
-        std::string key = "LE:" + std::to_string(k);
-
-        _data.node("LockOrder", key, {{"mustHeld", e.mustHeld.test(e.from)}});
-        _data.edge("FROM", "LockOrder", key, "Location", "L:" + std::to_string(e.from));
-        _data.edge("TO", "LockOrder", key, "Location", "L:" + std::to_string(e.to));
-        toInstr("AT", "LockOrder", key, e.at);
-
-        if (e.via != ~0u && e.via != e.at)
-            toInstr("VIA", "LockOrder", key, e.via);
-
-        if (e.thread != ~0u)
-            _data.edge("IN_THREAD", "LockOrder", key, "Thread", "T:" + std::to_string(e.thread));
+        lockOrder("LE:" + std::to_string(k), e.from, e.to, e.at, e.via, e.thread, e.mustHeld.test(e.from));
     }
 
+    uint32_t relockKey = order.edges().size();
     for (uint32_t k=0; k < _analysis.deadlocks().size(); k++) {
         const Finding f = _analysis.deadlocks()[k];
         std::string key = "D:" + std::to_string(k);
 
+        bool relock = f.form == DeadlockType::RELOCK;
         Properties props = getFindingProps(f, "deadlock");
+
+        Properties deadlockProps{
+            {"form", std::string(relock ? "relock" : "cycle")},
+            {"instances", int64_t(f.cycles)},
+            {"length", int64_t(relock ? 1 : f.lockEdges.size())}
+        };
+        props.insert(props.end(), deadlockProps.begin(), deadlockProps.end());
         _data.node("Finding:Deadlock", key, props);
 
+        // re-entrant:
+        if (relock) {
+            const WitnessAccess &takes = f.accesses.back();
+            std::string le = "LE:" + std::to_string(relockKey++);
+            uint32_t lock = takes.locations.front();
+            uint32_t threadId = takes.threads.empty() ? ~0u : takes.threads.front();
+
+            lockOrder(le, lock, lock, takes.instr, ~0u, threadId, true);
+            _data.edge("CYCLE", "Finding", key, "LockOrder", le, {{"step", int64_t(0)}});
+        }
+
+        // cycles:
         for (uint32_t i=0; i < f.lockEdges.size(); i++)
             _data.edge("CYCLE", "Finding", key, "LockOrder",
                 "LE:" + std::to_string(f.lockEdges[i]), {{"step", int64_t(i)}});
@@ -603,7 +644,35 @@ void GraphExport::createFindings() {
 }
 
 Properties GraphExport::getFindingProps(const Finding &f, const char *kind) const {
-    Properties props{
+    const LockOrder &order = _analysis.lockOrder();
+
+    std::string name;
+    std::string title;
+
+    if (f.type == FindingType::DEADLOCK) {
+        std::string locks;
+        if (f.form == DeadlockType::RELOCK) {
+            locks = locName(f.accesses.back().locations.front());
+        } else {
+            for (uint32_t e : f.lockEdges)
+                locks += locName(order.edges()[e].from) + "->";
+            locks += locName(order.edges()[f.lockEdges[0]].from);
+        }
+
+        name = std::string(f.form == DeadlockType::RELOCK ? "relock " : "deadlock ") + locks;
+        title = name + ": " + f.where;
+    } else {
+        std::string on = f.object != ~0u ? _objNames[f.object] : "?";
+        // TODO..
+    }
+
+    Properties props = display(
+        name,
+        title,
+        f.accesses.empty() ? "" : locName(f.accesses.front().instr)
+    );
+
+    Properties findProps{
         {"kind", std::string(kind)},
         {"where", f.where},
         {"boundary", f.ffi},
@@ -613,6 +682,8 @@ Properties GraphExport::getFindingProps(const Finding &f, const char *kind) cons
         {"mayHeld", (f.flags & MAY_HELD) != 0},
         {"unmodeled", (f.flags & UNMODELED) != 0},
     };
+
+    props.insert(props.end(), findProps.begin(), findProps.end());
     return props;
 }
 
@@ -665,3 +736,12 @@ bool GraphExport::hasInstr(uint32_t instr) const {
     auto instrs = _analysis.program().getInstructions();
     return instr < instrs.size() && _nodeMgr.find(instrs[instr]);
 }
+
+std::string GraphExport::locName(uint32_t loc) const {
+    const PointsToAnalysis &pta = _analysis.pointsTo();
+    if (loc >= pta.locs.size())
+        return std::string("?");
+
+    uint64_t offset = pta.locs[loc].offset;
+    return _objNames[pta.locs[loc].objectId] + (offset ? "+" + std::to_string(offset) : "");
+};

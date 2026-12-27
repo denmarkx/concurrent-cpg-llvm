@@ -1,13 +1,16 @@
 #include "AnalysisRun.h"
 #include "analysis/AtomicCandidates.h"
+#include "analysis/LockOrder.h"
 #include "analysis/Lockset.h"
 #include "analysis/MemoryModelRelations.h"
 #include "analysis/SharedObjects.h"
+#include "analysis/SyncModel.h"
 #include "program/AtomicNormalization.h"
 #include "analysis/RaceCandidates.h"
 #include "llvm/ADT/ArrayRef.h"
 #include "llvm/ADT/SmallVector.h"
 #include "llvm/ADT/SparseBitVector.h"
+#include "llvm/Analysis/CFG.h"
 
 AnalysisRun::AnalysisRun(llvm::Module &m) {
     _index = std::make_unique<OperationIndex>("profiles/posix");
@@ -169,11 +172,36 @@ std::vector<Finding> AnalysisRun::deadlocks() const {
             where += (where.empty() ? "" : " -> ") + position(edge.via);
             at.push_back(edge.via);
             f.lockEdges.push_back(e);
+
+            uint32_t s = f.lockEdges.size()-1;
+            uint32_t held = heldAcquire(edge.from, edge.at, edge.via, edge.thread);
+            if (held != ~0u)
+                f.accesses.push_back(lockWitness(held, AccessRole::HELD, s, edge.from, edge.thread));
+            f.accesses.push_back(lockWitness(edge.at, AccessRole::TAKES, s, edge.from, edge.thread));
         }
+
         f.cycles = cycles[k].second;
 
         f.ffi = acrossBoundary(at);
         f.where = std::to_string(c.edges.size()) + ": " + where;
+        out.push_back(f);
+    }
+
+    // re-entrant locks 
+    for (const SelfDeadlock &d : _lo->selfDeadlocks()) {
+        Finding f{FindingType::DEADLOCK, out.size()};
+        f.form = DeadlockType::RELOCK;
+        uint32_t lock = d.lock;
+        if (!_pta->objs[_pta->locs[lock].objectId].singleton)
+            f.flags |= SUMMARY_OBJ;
+
+        uint32_t held = heldAcquire(lock, d.at, ~0u, d.thread);
+        if (held != ~0u)
+            f.accesses.push_back(lockWitness(held, AccessRole::HELD, 0, lock, d.thread));
+        f.accesses.push_back(lockWitness(d.at, AccessRole::TAKES, 0, lock, d.thread));
+        
+        f.ffi = acrossBoundary({held, d.at});
+        f.where = "1: " + (held != ~0u ? position(held) + " -> " : "") + position(d.at);
         out.push_back(f);
     }
 
@@ -241,8 +269,95 @@ WitnessAccess AnalysisRun::getWitness(uint32_t instr, AccessRole role) const {
     for (uint32_t t : _threads->getThreadsExecuting(instr))
         w.threads.push_back(t);
 
+    w.locks = heldLocks(instr);
+    return w;
+}
+
+llvm::SmallVector<HeldLock, 2> AnalysisRun::heldLocks(uint32_t instr) const {
+    llvm::SmallVector<HeldLock, 2> held;
+
     const auto &must = _ls->getMustAt(instr);
     for (uint32_t l : _ls->getMayAt(instr))
-        w.locks.push_back({l & ~sharedBit, (l & sharedBit) != 0, must.test(l)});
+        held.push_back({l & ~sharedBit, (l & sharedBit) != 0, must.test(l)});
+    return held;
+}
+
+WitnessAccess AnalysisRun::lockWitness(uint32_t instr, AccessRole role, uint32_t step, uint32_t lock, uint32_t thread) const {
+    WitnessAccess w{instr, role};
+    w.step = step;
+
+    if (thread != ~0u)
+        w.threads.push_back(thread);
+    w.locations.push_back(lock);
+    w.locks = heldLocks(instr);
     return w;
+}
+
+/*
+ * LockOrder records which lock is held when another is taken..but not the instr that took it..
+ * since this is only needed for the witness, we can put that here
+ *
+ * the next problem is that several acquires can qualify, so the match is determined in the order of
+ *  a. one that dominates at
+ *  b. one that reaches at
+ *. c. one that dominates via
+ *  d. one that reaches via
+ *  e. any acquire the thread runs
+ *  f. at
+ *  or ~0u if undeterminable.
+*/
+uint32_t AnalysisRun::heldAcquire(uint32_t lock, uint32_t at, uint32_t via, uint32_t thread) const {
+    const auto &instrs = _p->getInstructions();
+
+    // acquire candidates
+    llvm::SmallVector<uint32_t, 4> acquires;
+    bool atAcquires = false;
+    for (const SyncEvent &e : _syncEvents)
+        if ((e.kind == SyncKind::LOCK || e.kind == SyncKind::RDLOCK || e.kind == SyncKind::TRYLOCK) &&
+            e.locations.test(lock)) {
+            if (e.instr == at) atAcquires = true;
+            else acquires.push_back(e.instr);
+        }
+
+    auto first = [&](auto test) {
+        for (uint32_t a : acquires)
+            if (test(a)) return a;
+        return ~0u;
+    };
+
+    // handler for tests a-d:
+    for (uint32_t target : {at, via}) {
+        if (target == ~0u) 
+            continue;
+
+        uint32_t f = _p->getFunctionByInstrId(target);
+        const llvm::DominatorTree &dt = _p->getDomTree(f);
+        
+        auto here = [&](uint32_t a) {
+            return a != target && _p->getFunctionByInstrId(a) == f;
+        };
+
+        if (uint32_t a = first([&](uint32_t a) { 
+            return here(a) && dt.dominates(instrs[a], instrs[target]); 
+        }); a != ~0u)
+            return a;
+
+        if (uint32_t a = first([&](uint32_t a) {
+            return here(a) && llvm::isPotentiallyReachable(instrs[a], instrs[target], nullptr, &dt);
+        }); a != ~0u)
+            return a;
+    }
+
+    // acqs of the lock this thread runs
+    if (uint32_t a = first([&](uint32_t a) {
+        return llvm::is_contained(_threads->getThreadsExecuting(a), thread);
+    }); a != ~0u)
+        return a;
+
+    // f.
+    return atAcquires ? at : ~0u;
+}
+
+void AnalysisRun::addCrossings(Finding &f) const {
+    // TODO ffi 
 }

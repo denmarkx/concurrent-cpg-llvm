@@ -20,9 +20,15 @@
 enum class AccessRole : uint8_t {
     FIRST,
     SECOND,
-    REMOTE
+    REMOTE,
+    HELD,
+    TAKES
 };
 
+enum class DeadlockType : uint8_t { 
+    CYCLE,
+    RELOCK
+};
 
 enum FindingFlag : unsigned {
     MAY_ALIAS = 1u << 0,
@@ -49,6 +55,7 @@ struct WitnessAccess {
     AccessRole role;
     bool isWrite = false;
     bool atomic = false;
+    uint32_t step = ~0u;
     llvm::SmallVector<uint32_t, 2> threads;
     llvm::SmallVector<uint32_t, 2> locations;
     llvm::SmallVector<HeldLock, 2> locks;
@@ -64,6 +71,15 @@ struct Finding {
     llvm::SmallVector<WitnessAccess, 4> accesses;
     llvm::SmallVector<uint32_t, 4> lockEdges;
     unsigned int cycles = 1;
+    DeadlockType form = DeadlockType::CYCLE;
+};
+
+struct Crossing {
+    uint32_t instr;
+    Language from;
+    Language to;
+    bool spawn = false;
+    uint32_t thread = ~0u;
 };
 
 class AnalysisRun {
@@ -73,6 +89,11 @@ public:
     std::vector<Finding> races() const;
     std::vector<Finding> atomicity() const;
     std::vector<Finding> deadlocks() const;
+
+    llvm::SmallVector<HeldLock, 2> heldLocks(uint32_t instr) const;
+    WitnessAccess lockWitness(uint32_t instr, AccessRole role, uint32_t step, uint32_t lock, uint32_t thread) const;
+    uint32_t heldAcquire(uint32_t lock, uint32_t at, uint32_t via, uint32_t thread) const;
+    void addCrossings(Finding &f) const;
 
     const ProgramAnalysis& program() const { return *_p; }
     const PointsToAnalysis& pointsTo() const { return *_pta; }

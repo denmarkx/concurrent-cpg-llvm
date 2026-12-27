@@ -42,7 +42,8 @@ private:
     void createMemoryLayer();
     void createThreadSyncLayer();
     void createRC11();
-    void createFindings();
+    void createRAFindings();
+    void createDLFindings();
 
 private:
     const Name getName(const GraphNode&) const;
@@ -56,6 +57,7 @@ private:
     bool hasInstr(uint32_t instr) const;
     const Name* getNodeNameOf(const llvm::Value *v);
     Properties getFindingProps(const Finding &f, const char *kind) const;
+    std::string locName(uint32_t loc) const;
 
 private:
     const AnalysisRun &_analysis;
@@ -64,4 +66,5 @@ private:
 
     GraphData _data{"", {}, _sink};
     std::vector<Name> _names;
+    std::vector<std::string> _objNames;
 };
