@@ -53,6 +53,8 @@
 #include <optional>
 #include <vector>
 
+#include "HeapTypes.h"
+
 struct Operation;
 struct ArgRef;
 
@@ -112,6 +114,8 @@ private:
 
   llvm::DenseMap<const llvm::Value *, NodeIndex> _blobs;
   llvm::DenseMap<const llvm::Function *, NodeIndex> _retBlobs;
+
+  std::unique_ptr<HeapTypes> _heapTypes;
 
   // Two main phases
   void collectConstraints(const llvm::Module &);

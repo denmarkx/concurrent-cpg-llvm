@@ -14,6 +14,7 @@
 
 #include <cstdlib>
 #include <numeric>
+#include <optional>
 #include <queue>
 
 using namespace llvm;
@@ -1154,7 +1155,7 @@ std::optional<std::array<uint64_t, 3>> Andersen::arrayMember(NodeIndex base, uin
   if (!_layout)
     return std::nullopt;
   unsigned stride = nodeFactory.getObjectStride(base);
-  if (stride)
+  if (stride && !_heapTypes)
     return std::nullopt;
   Type *type = nullptr;
   std::optional<std::array<uint64_t, 3>> found;
@@ -1163,9 +1164,17 @@ std::optional<std::array<uint64_t, 3>> Andersen::arrayMember(NodeIndex base, uin
       type = g->getValueType();
     else if (auto *a = dyn_cast<AllocaInst>(site); a && !a->isArrayAllocation())
       type = a->getAllocatedType();
+    else if (_heapTypes && isa<CallBase>(site)) {
+      if (const HeapLayout *l = _heapTypes->layoutOf(site))
+        found = _heapTypes->memberAt(*l, at);
+    }
   }
   if (type)
     found = arrayAt(type, at, *_layout, want);
+  else if (want && found && (*found)[2] != want)
+    found.reset();
+  if (stride && found && (*found)[1] > stride)
+    return std::nullopt;
   return found;
 }
 
@@ -1206,6 +1215,10 @@ bool Andersen::stepIllTyped(NodeIndex obj, NodeIndex gepDst) const {
     T = g->getValueType();
   else if (auto *a = dyn_cast<AllocaInst>(v); a && !a->isArrayAllocation())
     T = a->getAllocatedType();
+  else if (isa<CallBase>(v)) {
+    if (const HeapLayout *l = _heapTypes->layoutOf(v))
+      T = l->type;
+  }
 
   if (!T)
     return false;

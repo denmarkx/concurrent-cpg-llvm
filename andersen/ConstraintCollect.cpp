@@ -22,6 +22,7 @@ using namespace llvm;
 
 void Andersen::collectConstraints(const Module &M) {
   _layout = &M.getDataLayout();
+  _heapTypes = std::make_unique<HeapTypes>(*_layout);
   computeUserCode(M);
   computeAllocWrappers(M);
 
