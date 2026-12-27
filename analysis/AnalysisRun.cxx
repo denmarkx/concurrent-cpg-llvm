@@ -436,7 +436,7 @@ bool AnalysisRun::crossesLanguage(const llvm::Function &caller, const llvm::Func
     if (a == b || a == Language::UNKNOWN || b == Language::UNKNOWN)
         return false;
 
-    if (!caller.isDeclaration())
+    if (!callee.isDeclaration())
         return true;
 
     return !_index->lookup(callee) &&
