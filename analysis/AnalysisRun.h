@@ -50,6 +50,14 @@ struct HeldLock {
     bool must; // getmustat
 };
 
+struct Crossing {
+    uint32_t instr;
+    Language from;
+    Language to;
+    bool spawn = false;
+    uint32_t thread = ~0u;
+};
+
 struct WitnessAccess {
     uint32_t instr;
     AccessRole role;
@@ -59,6 +67,7 @@ struct WitnessAccess {
     llvm::SmallVector<uint32_t, 2> threads;
     llvm::SmallVector<uint32_t, 2> locations;
     llvm::SmallVector<HeldLock, 2> locks;
+    llvm::SmallVector<Crossing, 1> crossings;
 };
 
 struct Finding {
@@ -74,14 +83,6 @@ struct Finding {
     DeadlockType form = DeadlockType::CYCLE;
 };
 
-struct Crossing {
-    uint32_t instr;
-    Language from;
-    Language to;
-    bool spawn = false;
-    uint32_t thread = ~0u;
-};
-
 class AnalysisRun {
 public:
     AnalysisRun(llvm::Module&);
@@ -93,7 +94,9 @@ public:
     llvm::SmallVector<HeldLock, 2> heldLocks(uint32_t instr) const;
     WitnessAccess lockWitness(uint32_t instr, AccessRole role, uint32_t step, uint32_t lock, uint32_t thread) const;
     uint32_t heldAcquire(uint32_t lock, uint32_t at, uint32_t via, uint32_t thread) const;
+    
     void addCrossings(Finding &f) const;
+    bool crossesLanguage(const llvm::Function &caller, const llvm::Function &callee) const;
 
     const ProgramAnalysis& program() const { return *_p; }
     const PointsToAnalysis& pointsTo() const { return *_pta; }

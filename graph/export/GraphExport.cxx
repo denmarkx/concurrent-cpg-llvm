@@ -113,6 +113,7 @@ void GraphExport::exportGraph() {
     }
 
     createComponents();
+    createFFICrossings();
     createMemoryLayer();
     createThreadSyncLayer();
     createRC11();
@@ -225,6 +226,40 @@ void GraphExport::createComponents() {
                     _data.edge("INDEX", "Instruction", _names[n->getID()].key,
                         v->label, v->key, {{"position", int64_t(k-1)}});
         }
+    }
+}
+
+void GraphExport::createFFICrossings() {
+    const std::vector<const GraphNode*> &all = _nodeMgr.getAllNodes();
+    const PointsToAnalysis &pta = _analysis.pointsTo();
+    const ProgramAnalysis &p = _analysis.program();
+    const ThreadResolver &tr = _analysis.threads();
+    const auto instrs = p.getInstructions();
+
+    for (const GraphNode *n : all) {
+        auto *cb = llvm::dyn_cast_or_null<llvm::CallBase>(n->getValue());
+        if (!cb || _names[n->getID()].label != "Instruction")
+            continue;
+
+        uint32_t i = p.getInstrId(cb);
+        auto *direct = llvm::dyn_cast<llvm::Function>(
+            cb->getCalledOperand()->stripPointerCastsAndAliases()
+        );
+
+        if (direct)
+            addCrossing("FFI_CALL", i, *cb->getFunction(), *direct, {{"indirect", true}});
+
+        if (auto it = pta.callTgts.find(i); it != pta.callTgts.end()) {
+            for (const llvm::Function *f : it->second)
+                if (f != direct)
+                    addCrossing("FFI_CALL", i, *cb->getFunction(), *f, {{"indirect", true}});
+        }
+    }
+
+    for (const Thread &t : tr.getAllThreads()) {
+        if (t.site != ~0u && hasInstr(t.site))
+            for (uint32_t e : t.entries)
+                addCrossing("FFI_SPAWN", t.site, *instrs[t.site]->getFunction(), *p.getFunctions()[e].f);
     }
 }
 
@@ -745,3 +780,20 @@ std::string GraphExport::locName(uint32_t loc) const {
     uint64_t offset = pta.locs[loc].offset;
     return _objNames[pta.locs[loc].objectId] + (offset ? "+" + std::to_string(offset) : "");
 };
+
+void GraphExport::addCrossing(const char *type, uint32_t i, const llvm::Function &a,
+    const llvm::Function &b, Properties props) {
+    const OperationIndex &index = _analysis.operations();
+
+    const Name *to = getNodeNameOf(&b);
+
+    if (!to || !_analysis.crossesLanguage(a, b))
+        return;
+
+    props.insert(props.begin(), {
+        {"fromLanguage", std::string(languageName(index.getLanguage(a)))},
+        {"toLanguage", std::string(languageName(index.getLanguage(b)))},
+    });
+
+    _data.edge(type, "Instruction", instKey(i), to->label, to->key, props);
+}

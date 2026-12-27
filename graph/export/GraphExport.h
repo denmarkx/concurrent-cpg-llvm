@@ -6,6 +6,7 @@
 #include "graph/export/GraphSink.h"
 #include "util/Debug.h"
 #include "llvm/ADT/StringRef.h"
+#include "llvm/IR/Function.h"
 #include <variant>
 
 typedef std::variant<std::monostate, int64_t, bool, std::string> PropValue;
@@ -39,6 +40,7 @@ public:
 
 private:
     void createComponents();
+    void createFFICrossings();
     void createMemoryLayer();
     void createThreadSyncLayer();
     void createRC11();
@@ -53,6 +55,9 @@ private:
 
     void toInstr(llvm::StringRef type, llvm::StringRef fromLabel,
         const std::string &from, uint32_t instr, Properties props={});
+
+    void addCrossing(const char *type, uint32_t i, const llvm::Function &a,
+        const llvm::Function &b, Properties props={});
 
     bool hasInstr(uint32_t instr) const;
     const Name* getNodeNameOf(const llvm::Value *v);

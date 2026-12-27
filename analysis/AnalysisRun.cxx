@@ -7,6 +7,7 @@
 #include "analysis/SyncModel.h"
 #include "program/AtomicNormalization.h"
 #include "analysis/RaceCandidates.h"
+#include "program/CallGraph.h"
 #include "llvm/ADT/ArrayRef.h"
 #include "llvm/ADT/SmallVector.h"
 #include "llvm/ADT/SparseBitVector.h"
@@ -97,6 +98,7 @@ std::vector<Finding> AnalysisRun::races() const {
         f.object = r.objId;
         f.accesses.push_back(getWitness(r.a, AccessRole::FIRST));
         f.accesses.push_back(getWitness(r.b, AccessRole::FIRST));
+        addCrossings(f);
 
         std::string pa = position(r.a);
         std::string pb = position(r.b);
@@ -128,6 +130,7 @@ std::vector<Finding> AnalysisRun::atomicity() const {
         f.accesses.push_back(getWitness(a.first, AccessRole::FIRST));
         f.accesses.push_back(getWitness(a.second, AccessRole::SECOND));
         f.accesses.push_back(getWitness(a.other, AccessRole::REMOTE));
+        addCrossings(f);
 
         llvm::SparseBitVector<> common = _ls->getMayAt(a.first);
         common &= _ls->getMayAt(a.second);
@@ -358,6 +361,86 @@ uint32_t AnalysisRun::heldAcquire(uint32_t lock, uint32_t at, uint32_t via, uint
     return atAcquires ? at : ~0u;
 }
 
+/*
+ * FFI crossing on shortest chain of calls from thread's entry to access func,
+ * calls on it and the spawn.
+*/
 void AnalysisRun::addCrossings(Finding &f) const {
-    // TODO ffi 
+    if (!f.ffi)
+        return;
+
+    const CallGraph &cg = _threads->getCallGraph();
+    const auto &funcs = _p->getFunctions();
+
+    llvm::DenseSet<uint32_t> spawns;
+    for (const SyncEvent &e : _syncEvents) {
+        if (e.kind == SyncKind::SPAWN)
+            spawns.insert(e.instr);
+    }
+
+    for (WitnessAccess &w : f.accesses) {
+        uint32_t tgt = _p->getFunctionByInstrId(w.instr);
+        for (uint32_t t : w.threads) {
+            const Thread &th = _threads->getAllThreads()[t];
+
+            // discover call edges each func was reached by on the way back from tgt.
+            llvm::DenseMap<uint32_t, const CallEdge*> towards;
+            towards.insert({tgt, nullptr});
+
+            std::vector<uint32_t> work{tgt};
+            uint32_t entry = ~0u;
+
+            for (size_t q=0; q < work.size() && entry == ~0u; q++) {
+                if (llvm::is_contained(th.entries, work[q])) {
+                    entry = work[q];
+                    break;
+                }
+
+                for (const CallEdge &e : cg.edgesInto(work[q])) {
+                    if (!spawns.count(e.site) && towards.try_emplace(e.caller, &e).second)
+                        work.push_back(e.caller);
+                }
+
+                if (entry == ~0u)
+                    continue;
+
+                auto cross = [&](uint32_t site, uint32_t from, uint32_t to, bool spawn) {
+                    const llvm::Function &x = *funcs[from].f;
+                    const llvm::Function &y = *funcs[to].f;
+                    if (crossesLanguage(x, y))
+                        w.crossings.push_back({
+                            site,
+                            _index->getLanguage(x),
+                            _index->getLanguage(y),
+                            spawn, t
+                        });
+                };
+
+                // chain
+                for (const CallEdge *e = towards.lookup(entry); e; e = towards.lookup(e->callee))
+                    cross(e->site, e->caller, e->callee, false);
+
+                // spawn sites
+                if (th.site != ~0u)
+                    cross(th.site, _p->getFunctionByInstrId(th.site), entry, true);
+            }
+
+        }
+    }
+}
+
+bool AnalysisRun::crossesLanguage(const llvm::Function &caller, const llvm::Function &callee) const {
+    Language a = _index->getLanguage(caller);
+    Language b = _index->getLanguage(callee);
+
+    if (a == b || a == Language::UNKNOWN || b == Language::UNKNOWN)
+        return false;
+
+    if (!caller.isDeclaration())
+        return true;
+
+    return !_index->lookup(callee) &&
+        !_index->isAllocator(callee) &&
+        !_index->isPure(callee) &&
+        !callee.isIntrinsic();
 }

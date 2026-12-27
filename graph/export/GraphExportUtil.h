@@ -90,6 +90,11 @@ namespace {
         return roles[i];
     }
 
+    const char *languageName(Language language) {
+        static const char *langs[] = {"?", "C", "C++", "Rust"};
+        return langs[static_cast<unsigned int>(language)];
+    }
+
     inline std::string instKey(uint32_t instr) {
         return "I:" + std::to_string(instr);
     }
