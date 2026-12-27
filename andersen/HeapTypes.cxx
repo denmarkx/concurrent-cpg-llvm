@@ -2,15 +2,20 @@
 #include "llvm/ADT/APInt.h"
 #include "llvm/ADT/SmallPtrSet.h"
 #include "llvm/ADT/SmallVector.h"
+#include "llvm/IR/Constants.h"
 #include "llvm/IR/DataLayout.h"
 #include "llvm/IR/DerivedTypes.h"
 #include "llvm/IR/GlobalVariable.h"
 #include "llvm/IR/InstrTypes.h"
+#include "llvm/IR/Instruction.h"
 #include "llvm/IR/Instructions.h"
+#include "llvm/IR/LLVMContext.h"
+#include "llvm/IR/Metadata.h"
 #include "llvm/IR/Operator.h"
 #include "llvm/IR/Type.h"
 #include "llvm/IR/User.h"
 #include "llvm/IR/Value.h"
+#include "llvm/Support/Casting.h"
 
 #include <set>
 
@@ -67,6 +72,19 @@ const HeapLayout* HeapTypes::layoutOf(const llvm::Value *site) {
         return it->second ? &*it->second : nullptr;
 
     std::set<llvm::StructType *> types;
+    std::set<const llvm::MDNode*> tags;
+
+    auto tag = [&](const llvm::Instruction *instr, int64_t offset) {
+        const llvm::MDNode *t = instr->getMetadata(llvm::LLVMContext::MD_tbaa);
+        if (!t || t->getNumOperands() < 3)
+            return;
+
+        auto *base = llvm::dyn_cast<llvm::MDNode>(t->getOperand(0));
+        auto *o = llvm::mdconst::dyn_extract<llvm::ConstantInt>(t->getOperand(2));
+        if (base && o && isStructNode(base) && int64_t(o->getZExtValue()) == offset)
+            tags.insert(base);
+    };
+
     llvm::SmallVector<std::pair<const llvm::Value *, int64_t>, 16> work{{site, 0}};
     llvm::SmallPtrSet<const llvm::Value *, 32> seen;
 
@@ -97,8 +115,13 @@ const HeapLayout* HeapTypes::layoutOf(const llvm::Value *site) {
                 if (g->accumulateConstantOffset(_dl, k))
                     work.push_back({g, off + k.getSExtValue()});
 
+            } else if (auto *load = llvm::dyn_cast<llvm::LoadInst>(u)) {
+                tag(load, off);
+
             } else if (auto *s = dyn_cast<llvm::StoreInst>(u)) {
-                if (s->getPointerOperand() != p && off == 0) {
+                if (s->getPointerOperand() == p) {
+                    tag(s, off);
+                } else if (off == 0) {
                     // the pointer is kept in a slot: what is loaded from the slot is it
                     // try to figure out where we're loaded from. alloca, gvars, and loads are the best bet
                     const llvm::Value *slot = s->getPointerOperand()->stripPointerCasts();
@@ -130,6 +153,11 @@ const HeapLayout* HeapTypes::layoutOf(const llvm::Value *site) {
         }
     }
 
+    for (const llvm::MDNode *t : tags) {
+        if (llvm::StructType *st = llvm::StructType::getTypeByName(site->getContext(), ("struct" + nodeName(t).str())))
+            types.insert(st);
+    }
+
     for (bool changed = true; changed && types.size() > 1; ) {
         changed = false;
         for (llvm::StructType *a : types) {
@@ -149,7 +177,10 @@ const HeapLayout* HeapTypes::layoutOf(const llvm::Value *site) {
     if (types.size() == 1)
         l.type = *types.begin();
 
-    if (!l.type)
+    else if (types.empty() && tags.size() == 1)
+        l.tbaa = *tags.begin();
+
+    if (!l.type && !l.tbaa)
         return nullptr;
 
     it = _cache.find(site);
