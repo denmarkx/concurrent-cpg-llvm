@@ -86,7 +86,7 @@ namespace {
     }
 
     const char *roleNames(unsigned int i) {
-        static const char *roles[] = {"first", "second", "remote"};
+        static const char *roles[] = {"first", "second", "remote", "held", "takes"};
         return roles[i];
     }
 

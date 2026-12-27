@@ -63,6 +63,8 @@ private:
     const Name* getNodeNameOf(const llvm::Value *v);
     Properties getFindingProps(const Finding &f, const char *kind) const;
     std::string locName(uint32_t loc) const;
+    std::string getNodeLoc(const llvm::Value*) const;
+
 
 private:
     const AnalysisRun &_analysis;

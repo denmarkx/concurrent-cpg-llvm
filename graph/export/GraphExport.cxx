@@ -19,6 +19,7 @@
 #include "llvm/ADT/SparseBitVector.h"
 #include "llvm/IR/Instruction.h"
 #include "llvm/IR/Instructions.h"
+#include "llvm/Support/AtomicOrdering.h"
 #include "graph/export/GraphExportUtil.h"
 #include <algorithm>
 #include <string>
@@ -37,7 +38,7 @@ void GraphExport::exportGraph() {
     const auto &instrs = p.getInstructions();
     unsigned int nf = p.getFunctions().size();
 
-    llvm::BitVector keep(p.getFunctions().size(), true);
+    llvm::BitVector keep(p.getFunctions().size(), false);
     std::vector<uint32_t> work;
 
     auto want = [&](uint32_t f) {
@@ -71,7 +72,7 @@ void GraphExport::exportGraph() {
         wantInstr(e.via);
     }
 
-    for (const auto v : {_analysis.deadlocks(), _analysis.atomicity(), _analysis.deadlocks()})
+    for (const auto v : {_analysis.races(), _analysis.atomicity(), _analysis.deadlocks()})
         for (const Finding &f : v)
             for (const WitnessAccess &w : f.accesses)
                 wantInstr(w.instr);
@@ -110,6 +111,12 @@ void GraphExport::exportGraph() {
     for (const SpawnInfo &s : pta.spawns) {
         for (const llvm::Function *f : s.routines)
             _nodeMgr.getOrCreateNode(f);
+    }
+
+    for (const auto &[i, tgts] : pta.callTgts) {
+        if (hasInstr(i))
+            for (const llvm::Function *f : tgts)
+                _nodeMgr.getOrCreateNode(f);
     }
 
     createComponents();
@@ -208,9 +215,11 @@ void GraphExport::createComponents() {
             cb->getCalledOperand()->stripPointerCastsAndAliases() :
             nullptr;
         for (const llvm::Function *f : tgts) {
-            if (f != direct)
-                _data.edge("CALLS", "Instruction", instKey(i), "Function",
-                    getNodeNameOf(f)->key, {{"indirect", true}});
+            if (f == direct)
+                continue;
+
+            if (const Name *to = getNodeNameOf(f))
+                _data.edge("CALLS", "Instruction", instKey(i), to->label, to->key, {{"indirect", true}});
         }
     }
 
@@ -296,7 +305,7 @@ void GraphExport::createMemoryLayer() {
         auto *func = llvm::dyn_cast_or_null<llvm::Function>(po.site);
 
         std::string kind = objectKindName(po.kind);
-        std::string location = site ? loc(siteInstr(o), instrs) : "?";
+        std::string location = site ? loc(siteInstr(o), instrs) : getNodeLoc(po.site);
 
         Properties props = display(
             _objNames[o],
@@ -339,9 +348,9 @@ void GraphExport::createMemoryLayer() {
         for (uint32_t l : a.locations) {
             Properties props{{"atomic", a.atomic}, {"size", int64_t(a.size)}};
             if (a.isRead)
-                _data.edge("READS", "Location", "I:" + std::to_string(a.instr), "Location", "L:" + std::to_string(l), props);
+                _data.edge("READS", "Instruction", "I:" + std::to_string(a.instr), "Location", "L:" + std::to_string(l), props);
             if (a.isWrite)
-                _data.edge("WRITES", "Location", "I:" + std::to_string(a.instr), "Location", "L:" + std::to_string(l), props);
+                _data.edge("WRITES", "Instruction", "I:" + std::to_string(a.instr), "Location", "L:" + std::to_string(l), props);
         }
 
         // locks held on every path to access (must), lock held on some paths only is the shape of a lock on
@@ -414,9 +423,9 @@ void GraphExport::createThreadSyncLayer() {
                 if (s.site == e.instr && !s.routines.empty())
                     actor = funcName(*s.routines.begin());
             }
-        } else if (e.lockLocation != ~0u && !e.locations.empty()) {
+        } else if (e.lockLocation != ~0u || !e.locations.empty()) {
             uint32_t lockIdx = e.lockLocation != ~0u ? e.lockLocation : *e.locations.begin();
-            actor = loc(lockIdx, instrs);
+            actor = locName(lockIdx);
         }
 
         std::string name = std::string(syncKindName(e.kind)) + (actor.empty() ? "" : " " + actor);
@@ -424,7 +433,7 @@ void GraphExport::createThreadSyncLayer() {
 
         Properties props = display(
             name,
-            name + (location.empty() ? "" : ", " + location) + "in "
+            name + (location.empty() ? "" : ", " + location) + " in "
                 + funcName(instrs[e.instr]->getFunction())
                 + (e.op ? " (" + e.op->symbol + ")" : ""),
             location
@@ -444,16 +453,18 @@ void GraphExport::createThreadSyncLayer() {
         toInstr("AT", "SyncEvent", key, e.instr);
 
         for (uint32_t l : e.locations) {
-            _data.edge("ON", "SyncEvent", key, "Location", "L" + std::to_string(l), {
+            _data.edge("ON", "SyncEvent", key, "Location", "L:" + std::to_string(l), {
                 {"lock", l == e.lockLocation}
             });
         }
 
         // Sync Event handler:
-        if (e.kind == SyncKind::JOIN)
+        if (e.kind == SyncKind::JOIN) {
             for (const Thread &t : tr.getAllThreads())
                 if (mayJoin(e, t))
                     _data.edge("JOINS", "SyncEvent", key, "Thread", "T:" + std::to_string(t.id));
+            toValue("THREAD_HANDLE", "SyncEvent", key, getArgOf(e, Role::HANDLE_IN));
+        }
 
         if (e.kind == SyncKind::SPAWN) {
             for (const SpawnInfo &s : pta.spawns) {
@@ -462,7 +473,7 @@ void GraphExport::createThreadSyncLayer() {
                         _data.edge("THREAD_ROUTINE", "SyncEvent", key, "Function", getNodeNameOf(f)->key);
             }
             toValue("THREAD_DATA", "SyncEvent", key, getArgOf(e, Role::DATA));
-            toValue("THREAD_HANDLE", "SyncEvent", key, getArgOf(e, Role::DATA));
+            toValue("THREAD_HANDLE", "SyncEvent", key, getArgOf(e, Role::HANDLE_OUT));
         }
 
         if (e.kind == SyncKind::LOCK || e.kind == SyncKind::TRYLOCK || e.kind == SyncKind::RDLOCK)
@@ -493,13 +504,17 @@ void GraphExport::createRC11() {
         std::string location = loc(e.instr, instrs);
         std::string threads = "";
 
+        llvm::AtomicOrdering mode = e.kind == EventKind::WRITE ? e.wMode : e.rMode;
+        if (mode != llvm::AtomicOrdering::NotAtomic)
+            name += std::string("(") + orderName(mode) + ")";
+
         if (e.kind == EventKind::START || e.kind == EventKind::EXIT) { // thread related
             if (!e.threads.empty())
                 actor = threadName(*e.threads.begin(), tr, p);
         }
 
         else if (const Access *a = e.instr != ~0u ? accessAt.lookup(e.instr) : nullptr; a && !a->locations.empty()) {
-            actor = loc(*a->locations.begin(), instrs);
+            actor = locName(*a->locations.begin());
         }
 
         else if (e.instr != ~0u) {
@@ -537,7 +552,7 @@ void GraphExport::createRC11() {
             auto [it, fresh] = eventsAt.try_emplace(e.instr, e.id, e.id);
             if (!fresh) {
                 it->second.first = std::min(it->second.first, e.id);
-                it->second.second = std::min(it->second.second, e.id);
+                it->second.second = std::max(it->second.second, e.id);
             }
         }
 
@@ -621,7 +636,7 @@ void GraphExport::createDLFindings() {
         std::string threadStr = (thread != ~0u ? " (" + threadName(thread, tr, p) + ")" :  "");
 
         Properties props = display(
-            locName(from) + "->" + locName(to), "holds " + locName(from) + ", takes" + 
+            locName(from) + "->" + locName(to), "holds " + locName(from) + ", takes " + 
             locName(to) + atName + threadStr,
             location
         );
@@ -633,7 +648,7 @@ void GraphExport::createDLFindings() {
         
         toInstr("AT", "LockOrder", key, at);
         if (via != ~0u && via != at)
-            toInstr("VIA", "LockOrder", key, at);
+            toInstr("VIA", "LockOrder", key, via);
 
         if (thread != ~0u)
             _data.edge("IN_THREAD", "LockOrder", key, "Thread", "T:" + std::to_string(thread));
@@ -704,7 +719,7 @@ Properties GraphExport::getFindingProps(const Finding &f, const char *kind) cons
     Properties props = display(
         name,
         title,
-        f.accesses.empty() ? "" : locName(f.accesses.front().instr)
+        f.accesses.empty() ? "" : loc(f.accesses.front().instr, _analysis.program().getInstructions())
     );
 
     Properties findProps{
@@ -743,7 +758,7 @@ const Name GraphExport::getName(const GraphNode &n) const {
     }
 
     if (llvm::isa<Argument>(v)) return {"Parameter", "N" + id};
-    if (llvm::isa<GlobalValue>(v)) return {"Gllobal", "N" + id};
+    if (llvm::isa<GlobalValue>(v)) return {"Global", "N" + id};
 
     return {"Value", "N:" + id};
 }
@@ -752,7 +767,7 @@ void GraphExport::toValue(llvm::StringRef type, llvm::StringRef fromLabel, const
     const llvm::Value *v, Properties props) {
 
     if (const Name *n = getNodeNameOf(v))
-        _data.edge(type, fromLabel, from, n->label, n->key);
+        _data.edge(type, fromLabel, from, n->label, n->key, std::move(props));
 }
 
 void GraphExport::toInstr(llvm::StringRef type, llvm::StringRef fromLabel, const std::string &from,
@@ -796,4 +811,13 @@ void GraphExport::addCrossing(const char *type, uint32_t i, const llvm::Function
     });
 
     _data.edge(type, "Instruction", instKey(i), to->label, to->key, props);
+}
+
+std::string GraphExport::getNodeLoc(const llvm::Value *v) const {
+    const GraphNode *n = v ? _nodeMgr.find(v) : nullptr;
+    if (!n)
+        return "";
+
+    auto it = n->getProperties().find(NodeProperty::LOC);
+    return it == n->getProperties().end() ? "" : std::string(toStringView(it->second));
 }
