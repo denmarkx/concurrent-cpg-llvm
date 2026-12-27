@@ -338,4 +338,29 @@ namespace NodeMapUtil {
 
         return result;
     }
+
+    inline llvm::SmallVector<GEPOffset, 2> getGEPSteps(const GEPOperator *gep, const DataLayout &layout) {
+        llvm::SmallVector<GEPOffset, 2> steps;
+        GEPOffset cur;
+
+        for (auto it=gep_type_begin(gep); it != gep_type_end(gep); it++) {
+            if (auto *st = it.getStructTypeOrNull()) {
+                unsigned int field = cast<ConstantInt>(it.getOperand())->getZExtValue();
+                cur.offset += layout.getStructLayout(st)->getElementOffset(field);
+                continue;
+            }
+
+            uint64_t size = it.getSequentialElementStride(layout);
+            if (const ConstantInt *ci = dyn_cast<ConstantInt>(it.getOperand())) {
+                cur.offset += ci->getSExtValue() * int64_t(size);
+            } else if (cur.stride == 0) {
+                cur.stride = unsigned(size);
+            } else {
+                steps.push_back(cur);
+                cur = GEPOffset{0, unsigned(size)};
+            }
+        }
+        steps.push_back(cur);
+        return steps;
+    }
 };

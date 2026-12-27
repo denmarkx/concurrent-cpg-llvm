@@ -437,9 +437,19 @@ void Andersen::collectConstraintsForInstruction(const Instruction *inst) {
            dstIndex != AndersNodeFactory::InvalidIndex && "Failed to find gep nodes");
 
     // Byte offset and stride:
-    GEPOffset off = NodeMapUtil::getGEPOffset(gep, *_layout);
-    constraints.emplace_back(AndersConstraint::GEP, dstIndex, srcIndex,
-                             off.offset, off.stride);
+    auto steps = NodeMapUtil::getGEPSteps(gep, *_layout);
+    if (steps.size() == 1) {
+      GEPOffset off = NodeMapUtil::getGEPOffset(gep, *_layout);
+      constraints.emplace_back(AndersConstraint::GEP, dstIndex, srcIndex,
+                               off.offset, off.stride);
+    } else {
+      NodeIndex from = srcIndex;
+      for (size_t k=0; k < steps.size(); k++) {
+        NodeIndex to = k + 1 == steps.size() ? dstIndex : nodeFactory.createValueNode();
+        constraints.emplace_back(AndersConstraint::GEP, to, from, steps[k].offset, steps[k].stride);
+        from = to;
+      }
+    }
     break;
   }
   case Instruction::PHI: {

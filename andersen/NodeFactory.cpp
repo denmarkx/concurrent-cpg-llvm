@@ -318,6 +318,8 @@ NodeIndex AndersNodeFactory::getFieldObjectAt(NodeIndex obj, int64_t offset, uns
 
   if (cur)
     off = ((off % int64_t(cur)) + int64_t(cur)) % int64_t(cur);
+  if (off >= 0)
+    off = int64_t(canonicalOffset(base, uint64_t(off)));
 
   if (off == 0)
     return base;
@@ -372,4 +374,43 @@ NodeIndex AndersNodeFactory::getFieldObjectIfExists(NodeIndex base, uint64_t off
   if (offset == 0) return base;
   auto it = _fieldObjectMap.find(std::make_pair(base, offset));
   return it == _fieldObjectMap.end() ? InvalidIndex : it->second;
+}
+
+uint64_t AndersNodeFactory::canonicalOffset(NodeIndex base, uint64_t offset) const {
+  auto it = _smashed.find(base);
+  if (it == _smashed.end())
+    return offset;
+
+  for (const auto &r : it->second) {
+    if (offset >= r[0] && offset < r[1]) {
+      return r[0] + (offset - r[0]) % r[2];
+    }
+  }
+  return offset;
+}
+
+bool AndersNodeFactory::addSmashed(NodeIndex base, uint64_t start, uint64_t end, uint64_t step) {
+  auto &v = _smashed[base];
+  for (auto &r : v) {
+    if (r[0] == start && r[1] == end) {
+      if (step % r[2] == 0)
+        return false;
+      r[2] = std::gcd(r[2], step);
+      return true;
+    }
+  }
+  v.push_back({start, end, step});
+  return true;
+}
+
+std::optional<std::pair<uint64_t, uint64_t>> AndersNodeFactory::smashedRange(NodeIndex base, uint64_t off) const {
+  auto it = _smashed.find(base);
+  if (it == _smashed.end())
+    return std::nullopt;
+
+  for (const auto &r : it->second) {
+    if (off >= r[0] && off < r[1])
+      return std::make_pair(r[0], r[1]);
+  }
+  return std::nullopt;
 }

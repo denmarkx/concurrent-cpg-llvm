@@ -120,6 +120,7 @@ private:
   llvm::DenseMap<NodeIndex, uint64_t> _fieldObjectOffsetMap;
   llvm::DenseMap<NodeIndex, SmallVector<uint64_t, 4>> _baseFieldOffsets;
   llvm::DenseMap<NodeIndex, unsigned int> _objectStrideMap;
+  llvm::DenseMap<NodeIndex, llvm::SmallVector<std::array<uint64_t, 3>, 2>> _smashed;
 
 public:
   AndersNodeFactory();
@@ -145,10 +146,14 @@ public:
   NodeIndex getFieldObjectAt(NodeIndex obj, int64_t offset, unsigned int stride, unsigned int &needStride);
   uint64_t getFieldOffset(NodeIndex obj) const;
   NodeIndex getRawFieldBase(NodeIndex obj) const;
-  unsigned int getObjectStride(NodeIndex base) const;
-  void setObjectStride(NodeIndex base, unsigned int s);
   ArrayRef<uint64_t> getFieldOffsets(NodeIndex base) const;
   NodeIndex getFieldObjectIfExists(NodeIndex base, uint64_t offset) const;
+
+  unsigned int getObjectStride(NodeIndex base) const;
+  void setObjectStride(NodeIndex base, unsigned int s);
+  uint64_t canonicalOffset(NodeIndex base, uint64_t off) const;
+  std::optional<std::pair<uint64_t, uint64_t>> smashedRange(NodeIndex base, uint64_t off) const;
+  bool addSmashed(NodeIndex base, uint64_t start, uint64_t end, uint64_t step);
 
   bool hasValueNode(const Value *v) const;
   NodeIndex lookupValueNode(const Value *v) const;

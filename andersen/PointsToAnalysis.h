@@ -26,6 +26,7 @@ struct PtsObj {
     const llvm::Value *site;
     std::map<uint64_t, uint32_t> fields;
     unsigned int stride = 0;
+    uint32_t base = 0;
     bool singleton = false;
     bool collapsed = false;
 };
@@ -53,6 +54,8 @@ public:
     const llvm::SparseBitVector<> &contentsOf(uint32_t locId) const;
     
     uint32_t findLoc(uint32_t objectId, uint64_t offset) const;
+    std::optional<std::pair<uint64_t, uint64_t>> arrayRange(uint32_t objId, uint64_t offset) const;
+
     const llvm::Function *funcOfObj(uint32_t objectId) const;
     std::string getObjectName(uint32_t objectId) const;
     const llvm::SparseBitVector<> &getHandleOf(const llvm::CallBase &cs) const;

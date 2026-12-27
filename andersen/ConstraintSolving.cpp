@@ -13,6 +13,7 @@
 #include "llvm/IR/Module.h"
 
 #include <cstdlib>
+#include <numeric>
 #include <queue>
 
 using namespace llvm;
@@ -574,6 +575,37 @@ NodeIndex Andersen::fieldObjectAt(NodeIndex obj, int64_t offset, unsigned stride
   unsigned before = nodeFactory.getNumNodes();
   unsigned needStride = 0;
 
+  // a global or stack slot step inside an array member of a typed object,
+  // we sort of smash the elements into one location (assuming other circumstances hold of course)
+  //
+  // in this case, we assume a step from the array is taken to stay in it and one oob, like -1,
+  // will be the ptr before the array
+  if ((stride || offset < 0) && _layout) {
+    NodeIndex base = nodeFactory.getRawFieldBase(obj);
+    uint64_t from = nodeFactory.getFieldOffset(obj);
+    int64_t off = int64_t(from) + offset;
+
+    // the array the step starts in whose elements are the step's size
+    std::optional<std::array<uint64_t, 3>> arr;
+    if (stride && off >= 0)
+      arr = arrayMember(base, uint64_t(off), stride);
+
+    if (!arr)
+      arr = arrayMember(base, uint64_t(off));
+
+    if (!arr && stride && off >= 0)
+      arr = arrayMember(base, uint64_t(off));
+
+    if (arr) {
+      uint64_t move = stride ? stride : uint64_t(-offset);
+      smashArray(base, *arr, move);
+
+      int64_t step = int64_t(std::gcd(move, (*arr)[2]));
+      int64_t rel = off - int64_t((*arr)[0]);
+      return fieldObjectAt(base, int64_t((*arr)[0]) + ((rel % step) + step) % step, 0);
+    }
+  }
+
   NodeIndex fieldObj = nodeFactory.getFieldObjectAt(obj, offset, stride, needStride);
   if (needStride) {
     setObjectStride(obj, needStride);
@@ -996,6 +1028,8 @@ void Andersen::solveConstraints() {
               tgts.push_back(fieldObjectAt(nodeFactory.getRawFieldBase(v),
                 int64_t(nodeFactory.getFieldOffset(v)) + gep.offset, 0));
             } else {
+              if (stepIllTyped(v, gep.dst))
+                continue;
               tgts.push_back(fieldObjectAt(v, gep.offset, stride));
             }
 
@@ -1080,11 +1114,159 @@ void Andersen::solveConstraints() {
   _solver = nullptr;
 }
 
-
 bool Andersen::isReadOnlyObject(NodeIndex obj) const {
   if (obj == nodeFactory.getUniversalObjNode() || obj == nodeFactory.getNullObjectNode())
     return false;
   const GlobalVariable *gv = dyn_cast_or_null<GlobalVariable>(
     nodeFactory.getValueForNode(nodeFactory.getRawFieldBase(obj)));
   return gv && gv->isConstant();
+}
+
+static std::optional<std::array<uint64_t, 3>> arrayAt(Type *t, uint64_t off, const DataLayout &dl, uint64_t want = 0) {
+  std::optional<std::array<uint64_t, 3>> found;
+  uint64_t base = 0;
+  for (unsigned depth = 0; t && depth < 16; depth++) {
+    if (auto *st = dyn_cast<StructType>(t)) {
+      if (st->isOpaque())
+        break;
+      const StructLayout *sl = dl.getStructLayout(st);
+      if (off - base >= sl->getSizeInBytes())
+        break;
+      unsigned i = sl->getElementContainingOffset(off - base);
+      base += sl->getElementOffset(i);
+      t = st->getElementType(i);
+    } else if (auto *at = dyn_cast<ArrayType>(t)) {
+      uint64_t elem = dl.getTypeAllocSize(at->getElementType());
+      if (elem == 0 || off - base >= elem * at->getNumElements())
+        break;
+      if (!want || elem == want)
+        found = std::array<uint64_t, 3>{base, base + elem * at->getNumElements(), elem};
+      base += ((off - base) / elem) * elem;
+      t = at->getElementType();
+    } else {
+      break;
+    }
+  }
+  return found;
+}
+
+std::optional<std::array<uint64_t, 3>> Andersen::arrayMember(NodeIndex base, uint64_t at, uint64_t want) const {
+  if (!_layout)
+    return std::nullopt;
+  unsigned stride = nodeFactory.getObjectStride(base);
+  if (stride)
+    return std::nullopt;
+  Type *type = nullptr;
+  std::optional<std::array<uint64_t, 3>> found;
+  if (const Value *site = nodeFactory.getValueForNode(base)) {
+    if (auto *g = dyn_cast<GlobalVariable>(site))
+      type = g->getValueType();
+    else if (auto *a = dyn_cast<AllocaInst>(site); a && !a->isArrayAllocation())
+      type = a->getAllocatedType();
+  }
+  if (type)
+    found = arrayAt(type, at, *_layout, want);
+  return found;
+}
+
+void Andersen::smashArray(NodeIndex base, const std::array<uint64_t, 3> &arr, uint64_t move) {
+  if (!nodeFactory.addSmashed(base, arr[0], arr[1], std::gcd(move, arr[2])))
+    return;
+  SmallVector<uint64_t, 8> offsets(nodeFactory.getFieldOffsets(base));
+  for (uint64_t o : offsets) {
+    uint64_t c = nodeFactory.canonicalOffset(base, o);
+    if (c == o)
+      continue;
+    NodeIndex was = nodeFactory.getFieldObjectIfExists(base, o);
+    NodeIndex into = fieldObjectAt(base, int64_t(c), 0);
+    if (was != AndersNodeFactory::InvalidIndex)
+      collapseNodes(nodeFactory.getMergeTarget(into), nodeFactory.getMergeTarget(was));
+  }
+}
+
+bool Andersen::stepIllTyped(NodeIndex obj, NodeIndex gepDst) const {
+  if (!_layout)
+    return false;
+
+  auto *gop = dyn_cast_or_null<GEPOperator>(nodeFactory.getValueForNode(gepDst));
+  if (!gop)
+    return false;
+
+  auto *E = dyn_cast<StructType>(gop->getSourceElementType());
+  if (!E || E->isOpaque())
+    return false;
+
+  NodeIndex base = nodeFactory.getRawFieldBase(obj);
+  const Value *v = nodeFactory.getValueForNode(base);
+  if (!v)
+    return false;
+
+  Type *T = nullptr;
+  if (auto *g = dyn_cast<GlobalVariable>(v))
+    T = g->getValueType();
+  else if (auto *a = dyn_cast<AllocaInst>(v); a && !a->isArrayAllocation())
+    T = a->getAllocatedType();
+
+  if (!T)
+    return false;
+
+  uint64_t off = nodeFactory.getFieldOffset(obj);
+
+  // obj of elements
+  if (unsigned st = nodeFactory.getObjectStride(base)) {
+    if (auto *ar = dyn_cast<ArrayType>(T))
+      T = ar->getElementType();
+    if (_layout->getTypeAllocSize(T) != st) {
+
+      // colapsed object: even though its offset doesn't matter here, the type does
+      std::function<bool(Type *, int)> holds = [&](Type *t, int d) -> bool {
+        if (t == E || d > 16)
+          return true;
+        
+        if (auto *sty = dyn_cast<StructType>(t)) {
+          if (sty->isOpaque())
+            return true;
+
+          for (Type *m : sty->elements())
+            if (holds(m, d + 1))
+              return true;
+          return false;
+        }
+
+        if (auto *ar = dyn_cast<ArrayType>(t))
+          return ar->getElementType()->isIntegerTy(8) || holds(ar->getElementType(), d + 1);
+        return false;
+      };
+      return !holds(T, 0);
+    }
+    off %= st;
+  }
+
+  Type *t = T;
+  uint64_t at = 0;
+  for (int d = 0; t && d < 16; d++) {
+    if (t == E && off == at)
+      return false;
+    if (auto *st = dyn_cast<StructType>(t)) {
+      if (st->isOpaque())
+        return false;
+      const StructLayout *sl = _layout->getStructLayout(st);
+      if (off - at >= sl->getSizeInBytes())
+        return false;
+      unsigned i = sl->getElementContainingOffset(off - at);
+      at += sl->getElementOffset(i);
+      t = st->getElementType(i);
+    } else if (auto *ar = dyn_cast<ArrayType>(t)) {
+      if (ar->getElementType()->isIntegerTy(8))
+        return false;
+      uint64_t el = _layout->getTypeAllocSize(ar->getElementType());
+      if (!el)
+        return false;
+      at += ((off - at) / el) * el;
+      t = ar->getElementType();
+    } else {
+      return true;
+    }
+  }
+  return false;
 }

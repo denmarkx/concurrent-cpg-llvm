@@ -38,11 +38,13 @@ void PointsToAnalysis::run() {
             
             objs.push_back({kindOf(site, base), site});
             objs.back().stride = factory.getObjectStride(base);
+            objs.back().base = base;
             objs.back().collapsed = checkMerge(site, objs.back().stride);
         }
 
         PtsObj &obj = objs[it->second];
         uint64_t offset = obj.stride ? factory.getFieldOffset(n) % obj.stride : factory.getFieldOffset(n);
+        offset = factory.canonicalOffset(base, offset);
 
         auto [f, newLoc] = obj.fields.try_emplace(offset, uint32_t(locs.size()));
         if (newLoc) {
@@ -111,9 +113,14 @@ const llvm::SparseBitVector<>& PointsToAnalysis::contentsOf(uint32_t locId) cons
     return translate(_andersen->getNodeFactory().getMergeTarget(_nodeOfLoc[locId]));
 }
 
+std::optional<std::pair<uint64_t, uint64_t>> PointsToAnalysis::arrayRange(uint32_t objId, uint64_t offset) const {
+    return _andersen->getNodeFactory().smashedRange(objs[objId].base, offset);
+}
+
 uint32_t PointsToAnalysis::findLoc(uint32_t objectId, uint64_t offset) const {
     const PtsObj &obj = objs[objectId];
-    auto it = obj.fields.find(obj.stride ? offset % obj.stride : offset);
+    uint64_t off = obj.stride ? offset % obj.stride : offset;
+    auto it = obj.fields.find(_andersen->getNodeFactory().canonicalOffset(obj.base, off));
     return it == obj.fields.end() ? ~0u : it->second;
 }
 
