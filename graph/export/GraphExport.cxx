@@ -204,7 +204,7 @@ void GraphExport::createComponents() {
 
     // cpg handles calls, but we can handle direct ones here i suppose
     const ProgramAnalysis &p = _analysis.program();
-    const auto instrs = p.getInstructions();
+    const auto &instrs = p.getInstructions();
 
     for (const auto &[i, tgts] : pta.callTgts) {
         if (!hasInstr(i))
@@ -243,7 +243,7 @@ void GraphExport::createFFICrossings() {
     const PointsToAnalysis &pta = _analysis.pointsTo();
     const ProgramAnalysis &p = _analysis.program();
     const ThreadResolver &tr = _analysis.threads();
-    const auto instrs = p.getInstructions();
+    const auto &instrs = p.getInstructions();
 
     for (const GraphNode *n : all) {
         auto *cb = llvm::dyn_cast_or_null<llvm::CallBase>(n->getValue());
@@ -276,7 +276,7 @@ void GraphExport::createMemoryLayer() {
     const ProgramAnalysis &p = _analysis.program();
     const PointsToAnalysis &pta = _analysis.pointsTo();
     const Lockset &locks = _analysis.locks();
-    const auto instrs = p.getInstructions();
+    const auto &instrs = p.getInstructions();
 
     auto siteInstr = [&](uint32_t o) -> uint32_t {
         auto *instr = llvm::dyn_cast_or_null<llvm::Instruction>(pta.objs[o].site);
@@ -381,7 +381,7 @@ void GraphExport::createThreadSyncLayer() {
     const ThreadResolver &tr = _analysis.threads();
     const std::vector<SyncEvent> &events = _analysis.syncEvents();
     const PointsToAnalysis &pta = _analysis.pointsTo();
-    const auto instrs = p.getInstructions();
+    const auto &instrs = p.getInstructions();
 
     auto getArgOf = [&](const SyncEvent &e, Role r) -> const llvm::Value* {
         auto *cb = llvm::dyn_cast<llvm::CallBase>(instrs[e.instr]);
@@ -490,7 +490,7 @@ void GraphExport::createRC11() {
     const MayRelations &may = _analysis.may();
     const std::vector<SyncEvent> &events = _analysis.syncEvents();
     const Lockset &locks = _analysis.locks();
-    const auto instrs = p.getInstructions();
+    const auto &instrs = p.getInstructions();
 
     llvm::DenseMap<uint32_t, const Access*> accessAt;
     for (const Access &a : locks.getAccesses().all())
@@ -626,7 +626,7 @@ void GraphExport::createDLFindings() {
     const ThreadResolver &tr = _analysis.threads();
     const LockOrder &order = _analysis.lockOrder();
     const Lockset &locks = _analysis.locks();
-    const auto instrs = p.getInstructions();
+    const auto &instrs = p.getInstructions();
 
     auto lockOrder = [&](const std::string &key, uint32_t from, uint32_t to,
         uint32_t at, uint32_t via, uint32_t thread, bool mustHeld) {
@@ -661,7 +661,7 @@ void GraphExport::createDLFindings() {
 
     uint32_t relockKey = order.edges().size();
     for (uint32_t k=0; k < _analysis.deadlocks().size(); k++) {
-        const Finding f = _analysis.deadlocks()[k];
+        const Finding &f = _analysis.deadlocks()[k];
         std::string key = "D:" + std::to_string(k);
 
         bool relock = f.form == DeadlockType::RELOCK;
@@ -783,7 +783,7 @@ const Name* GraphExport::getNodeNameOf(const llvm::Value *v) {
 }
 
 bool GraphExport::hasInstr(uint32_t instr) const {
-    auto instrs = _analysis.program().getInstructions();
+    const auto &instrs = _analysis.program().getInstructions();
     return instr < instrs.size() && _nodeMgr.find(instrs[instr]);
 }
 

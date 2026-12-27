@@ -48,6 +48,11 @@ AnalysisRun::AnalysisRun(llvm::Module &m) {
     _may->run();
 
     populate();
+
+    // keeping these funcs as returning a vec<Finding> for unit tests
+    _races = computeRaces();
+    _atomicity = computeAtomicity();
+    _deadlocks = computeDeadlocks();
 }
 
 void AnalysisRun::populate() {
@@ -85,7 +90,7 @@ void AnalysisRun::populate() {
     }
 }
 
-std::vector<Finding> AnalysisRun::races() const {
+std::vector<Finding> AnalysisRun::computeRaces() const {
     std::vector<Finding> out;
 
     auto candidates = findRaces(*_p, *_pta, _ls->getAccesses(), *_mm, *_mhp, _shared);
@@ -109,7 +114,7 @@ std::vector<Finding> AnalysisRun::races() const {
     return out;
 }
 
-std::vector<Finding> AnalysisRun::atomicity() const {
+std::vector<Finding> AnalysisRun::computeAtomicity() const {
     std::vector<Finding> out;
 
     auto candidates = findViolations(*_p, *_pta, _ls->getAccesses(),
@@ -151,7 +156,7 @@ std::vector<Finding> AnalysisRun::atomicity() const {
     return out;
 }
 
-std::vector<Finding> AnalysisRun::deadlocks() const {
+std::vector<Finding> AnalysisRun::computeDeadlocks() const {
     std::vector<Finding> out;
 
     auto cycles = _lo->getDistinctCycles(_lo->cycles());

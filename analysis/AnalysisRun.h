@@ -87,9 +87,9 @@ class AnalysisRun {
 public:
     AnalysisRun(llvm::Module&);
 
-    std::vector<Finding> races() const;
-    std::vector<Finding> atomicity() const;
-    std::vector<Finding> deadlocks() const;
+    const std::vector<Finding> &races() const { return _races; }
+    const std::vector<Finding> &atomicity() const { return _atomicity; }
+    const std::vector<Finding> &deadlocks() const { return _deadlocks; }
 
     llvm::SmallVector<HeldLock, 2> heldLocks(uint32_t instr) const;
     WitnessAccess lockWitness(uint32_t instr, AccessRole role, uint32_t step, uint32_t lock, uint32_t thread) const;
@@ -110,6 +110,11 @@ public:
 
 private:
     void populate();
+
+    std::vector<Finding> computeRaces() const;
+    std::vector<Finding> computeAtomicity() const;
+    std::vector<Finding> computeDeadlocks() const;
+
     std::string position(uint32_t instr) const;
     unsigned int accessFlags(uint32_t a, uint32_t b, uint32_t obj) const;
     bool acrossBoundary(llvm::ArrayRef<uint32_t> instrs) const;
@@ -129,6 +134,10 @@ private:
 
     llvm::BitVector _shared;
     std::vector<SyncEvent> _syncEvents;
+
+    std::vector<Finding> _races;
+    std::vector<Finding> _atomicity;
+    std::vector<Finding> _deadlocks;
 
     llvm::DenseMap<uint32_t, const Access*> _accessAt;
     llvm::BitVector _unmodeled;
