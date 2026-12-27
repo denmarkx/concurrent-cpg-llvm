@@ -247,7 +247,7 @@ void GraphExport::createFFICrossings() {
         );
 
         if (direct)
-            addCrossing("FFI_CALL", i, *cb->getFunction(), *direct, {{"indirect", true}});
+            addCrossing("FFI_CALL", i, *cb->getFunction(), *direct, {{"indirect", false}});
 
         if (auto it = pta.callTgts.find(i); it != pta.callTgts.end()) {
             for (const llvm::Function *f : it->second)
