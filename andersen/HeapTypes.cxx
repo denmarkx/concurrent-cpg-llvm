@@ -74,7 +74,7 @@ const HeapLayout* HeapTypes::layoutOf(const llvm::Value *site) {
     // because otherwise we're just doing wpa inside wpa
     unsigned int calls = 0;
 
-    while (!work.empty()) {
+    while (!work.empty() && seen.size() < 256) {
         auto [p, off] = work.pop_back_val();
         if (!seen.insert(p).second)
             continue;
