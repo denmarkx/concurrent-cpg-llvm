@@ -17,6 +17,7 @@
 #include "llvm/ADT/BitVector.h"
 #include "llvm/ADT/SparseBitVector.h"
 #include "llvm/IR/Instruction.h"
+#include "llvm/IR/Instructions.h"
 #include "graph/export/GraphExportUtil.h"
 #include <algorithm>
 #include <string>
@@ -114,6 +115,7 @@ void GraphExport::exportGraph() {
 }
 
 void GraphExport::createComponents() {
+    const PointsToAnalysis &pta = _analysis.pointsTo();
     const std::vector<const GraphNode*> &all = _nodeMgr.getAllNodes();
     unsigned int maxID = 0;
 
@@ -182,6 +184,39 @@ void GraphExport::createComponents() {
             }
 
             _data.edge(edge_type_string(e.type), from.label, from.key, to.label, to.key, props);
+        }
+    }
+
+    // cpg handles calls, but we can handle direct ones here i suppose
+    const ProgramAnalysis &p = _analysis.program();
+    const auto instrs = p.getInstructions();
+
+    for (const auto &[i, tgts] : pta.callTgts) {
+        if (!hasInstr(i))
+            continue;
+
+        auto *cb = llvm::dyn_cast<llvm::CallBase>(instrs[i]);
+        const llvm::Value *direct = cb ?
+            cb->getCalledOperand()->stripPointerCastsAndAliases() :
+            nullptr;
+        for (const llvm::Function *f : tgts) {
+            if (f != direct)
+                _data.edge("CALLS", "Instruction", instKey(i), "Function",
+                    getNodeNameOf(f)->key, {{"indirect", true}});
+        }
+    }
+
+    // and last thing to do here is gep indices..
+    for (const GraphNode *n : all) {
+        auto *gep = llvm::dyn_cast_or_null<llvm::GetElementPtrInst>(n->getValue());
+        if (!gep || _names[n->getID()].label != "Instruction")
+            continue;
+
+        for (unsigned int k=1; k < gep->getNumOperands(); k++) {
+            if (!llvm::isa<llvm::Constant>(gep->getOperand(k)))
+                if (const Name *v = getNodeNameOf(gep->getOperand(k)))
+                    _data.edge("INDEX", "Instruction", _names[n->getID()].key,
+                        v->label, v->key, {{"position", int64_t(k-1)}});
         }
     }
 }
