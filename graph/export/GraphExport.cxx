@@ -130,7 +130,7 @@ void GraphExport::createComponents() {
     for (const GraphNode *n : all)
         maxID = std::max(maxID, n->getID());
 
-    _names.reserve(maxID+1);
+    _names.resize(maxID+1);
     for (const GraphNode *n : all)
         _names[n->getID()] = getName(*n);
 
@@ -274,7 +274,7 @@ void GraphExport::createMemoryLayer() {
         return instr ? p.getInstrId(instr) : ~0u;
     };
 
-    _objNames.reserve(pta.objs.size());
+    _objNames.resize(pta.objs.size());
     for (uint32_t o=0; o < pta.objs.size(); o++) {
         const PtsObj &po = pta.objs[o];
         const GraphNode *n = po.site ? _nodeMgr.find(po.site) : nullptr;
