@@ -3,6 +3,7 @@
 #include "analysis/Lockset.h"
 #include "analysis/MHParallel.h"
 #include "analysis/MemoryModel.h"
+#include "analysis/MemoryModelRelations.h"
 #include "analysis/SyncModel.h"
 #include "analysis/ThreadResolver.h"
 #include "andersen/PointsToAnalysis.h"
@@ -52,6 +53,7 @@ public:
     const Lockset& locks() const { return *_ls; }
     const MemoryModel& memory() const { return *_mm; }
     const LockOrder& lockOrder() const { return *_lo; }
+    const MayRelations& may() const { return *_may; }
     const std::vector<SyncEvent>& syncEvents() const { return _syncEvents; }
 
 private:
@@ -69,6 +71,7 @@ private:
     std::unique_ptr<MHParallel> _mhp;
     std::unique_ptr<Lockset> _ls;
     std::unique_ptr<LockOrder> _lo;
+    std::unique_ptr<MayRelations> _may;
 
     llvm::BitVector _shared;
     std::vector<SyncEvent> _syncEvents;

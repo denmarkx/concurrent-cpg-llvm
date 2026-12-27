@@ -31,7 +31,7 @@ public:
     void run();
     bool isLinked(uint32_t a, uint32_t b) const;
 
-    llvm::ArrayRef<MayEdge> getEdges() const;
+    llvm::ArrayRef<MayEdge> getEdges() const { return _edges; }
 
 private:
     void buildSW();

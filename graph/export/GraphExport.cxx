@@ -1,7 +1,9 @@
 #include "GraphExport.h"
+#include "analysis/AnalysisRun.h"
 #include "analysis/LockOrder.h"
 #include "analysis/Lockset.h"
 #include "analysis/MemoryModel.h"
+#include "analysis/MemoryModelRelations.h"
 #include "analysis/SyncModel.h"
 #include "analysis/ThreadResolver.h"
 #include "andersen/PointsToAnalysis.h"
@@ -105,6 +107,8 @@ void GraphExport::exportGraph() {
     createComponents();
     createMemoryLayer();
     createThreadSyncLayer();
+    createRC11();
+    createFindings();
     _sink.end();
 }
 
@@ -295,6 +299,110 @@ void GraphExport::createThreadSyncLayer() {
             toValue("THREAD_HANDLE", "SyncEvent", key, getArgOf(e, Role::DATA));
         }
     }
+}
+
+void GraphExport::createRC11() {
+    const MemoryModel &mm = _analysis.memory();
+    const MayRelations &may = _analysis.may();
+    const std::vector<SyncEvent> &events = _analysis.syncEvents();
+
+    llvm::DenseMap<uint32_t, std::pair<uint32_t, uint32_t>> eventsAt;
+    for (const MemoryEvent &e : mm.getEvents()) {
+        std::string key = "E:" + std::to_string(e.id);
+
+        _data.node("MemoryEvent", key, {
+            {"kind", std::string(eventTypeName(e.kind))},
+            {"rMode", std::string(orderName(e.rMode))},
+            {"wMode", std::string(orderName(e.wMode))},
+            {"value", e.constVal ? PropValue{int64_t(*e.constVal)} : PropValue{}}
+        });
+
+        if (e.instr != ~0u) {
+            toInstr("EVENT_OF", "MemoryEvent", key, e.instr);
+            auto [it, fresh] = eventsAt.try_emplace(e.instr, e.id, e.id);
+            if (!fresh) {
+                it->second.first = std::min(it->second.first, e.id);
+                it->second.second = std::min(it->second.second, e.id);
+            }
+        }
+
+        for (uint32_t t : e.threads)
+            _data.edge("RUNS_IN", "MemoryEvent", key, "Thread", "T:" + std::to_string(t));
+    }
+
+    for (const MemoryEdge &e : mm.getEdges()) {
+        Properties props;
+        if (e.rel == Relations::SW)
+            props = {
+                {"fromThread", opt(e.fromThread)},
+                {"toThread", opt(e.toThread)},
+            };
+
+        _data.edge(mustRelName(e.rel), "MemoryEvent", "E:" + std::to_string(e.from),
+            "MemoryEvent", "E:" + std::to_string(e.to), props);
+    }
+
+    for (const MayEdge &e : may.getEdges()) {
+        auto from = eventsAt.find(e.from);
+        auto to = eventsAt.find(e.to);
+
+        if (from == eventsAt.end() || to == eventsAt.end())
+            continue;
+
+        _data.edge(mayRelName(e.rel), "MemoryEvent", "E:" + std::to_string(from->second.first),
+            "MemoryEvent", "E:" + std::to_string(to->second.second));
+    }
+}
+
+void GraphExport::createFindings() {
+    auto accessFinding = [&](const Finding &f, const char *label, const char *kind, const std::string &key) {
+        _data.node(std::string("Finding:") + label, key, getFindingProps(f, kind));
+    };
+
+    for (uint32_t k=0; k < _analysis.races().size(); k++)
+        accessFinding(_analysis.races()[k], "Race", "race", "R:" + std::to_string(k));
+
+    for (uint32_t k=0; k < _analysis.atomicity().size(); k++)
+        accessFinding(_analysis.atomicity()[k], "Atomicity", "atomicity", "A:" + std::to_string(k));
+
+    const LockOrder &order = _analysis.lockOrder();
+    for (uint32_t k=0; k < order.edges().size(); k++) {
+        const LockEdge &e = order.edges()[k];
+        std::string key = "LE:" + std::to_string(k);
+
+        _data.node("LockOrder", key, {{"mustHeld", e.mustHeld.test(e.from)}});
+        _data.edge("FROM", "LockOrder", key, "Location", "L:" + std::to_string(e.from));
+        _data.edge("TO", "LockOrder", key, "Location", "L:" + std::to_string(e.to));
+        toInstr("AT", "LockOrder", key, e.at);
+
+        if (e.via != ~0u && e.via != e.at)
+            toInstr("VIA", "LockOrder", key, e.via);
+
+        if (e.thread != ~0u)
+            _data.edge("IN_THREAD", "LockOrder", key, "Thread", "T:" + std::to_string(e.thread));
+    }
+
+    for (uint32_t k=0; k < _analysis.deadlocks().size(); k++) {
+        const Finding f = _analysis.deadlocks()[k];
+        std::string key = "D:" + std::to_string(k);
+
+        Properties props = getFindingProps(f, "deadlock");
+        _data.node("Finding:Deadlock", key, props);
+    }
+}
+
+Properties GraphExport::getFindingProps(const Finding &f, const char *kind) const {
+    Properties props{
+        {"kind", std::string(kind)},
+        {"where", f.where},
+        {"boundary", f.ffi},
+        {"mayAlias", (f.flags & MAY_ALIAS) != 0},
+        {"summary", (f.flags & SUMMARY_OBJ) != 0},
+        {"mayLocked", (f.flags & MAY_LOCKED) != 0},
+        {"mayHeld", (f.flags & MAY_HELD) != 0},
+        {"unmodeled", (f.flags & UNMODELED) != 0},
+    };
+    return props;
 }
 
 const Name GraphExport::getName(const GraphNode &n) const {

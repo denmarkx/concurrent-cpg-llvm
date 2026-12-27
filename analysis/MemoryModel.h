@@ -123,6 +123,7 @@ public:
     llvm::SparseBitVector<> reachableFrom(uint32_t t, uint32_t s) const;
 
     const std::vector<MemoryEvent> &getEvents() const { return _events; }
+    const std::vector<MemoryEdge> &getEdges() const { return _edges; }
 
 private:
     void identifyEvents();

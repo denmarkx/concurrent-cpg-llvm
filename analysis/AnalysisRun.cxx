@@ -1,6 +1,7 @@
 #include "AnalysisRun.h"
 #include "analysis/AtomicCandidates.h"
 #include "analysis/Lockset.h"
+#include "analysis/MemoryModelRelations.h"
 #include "analysis/SharedObjects.h"
 #include "program/AtomicNormalization.h"
 #include "analysis/RaceCandidates.h"
@@ -38,6 +39,9 @@ AnalysisRun::AnalysisRun(llvm::Module &m) {
 
     _lo = std::make_unique<LockOrder>(*_p, *_pta, *_threads, _syncEvents, *_ls, *_mhp);
     _lo->collect();
+
+    _may = std::make_unique<MayRelations>(*_p, *_pta, *_threads, *_mm, _syncEvents, _ls->getAccesses());
+    _may->run();
 
     populate();
 }

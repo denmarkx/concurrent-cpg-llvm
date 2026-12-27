@@ -41,6 +41,8 @@ private:
     void createComponents();
     void createMemoryLayer();
     void createThreadSyncLayer();
+    void createRC11();
+    void createFindings();
 
 private:
     const Name getName(const GraphNode&) const;
@@ -53,6 +55,7 @@ private:
 
     bool hasInstr(uint32_t instr) const;
     const Name* getNodeNameOf(const llvm::Value *v);
+    Properties getFindingProps(const Finding &f, const char *kind) const;
 
 private:
     const AnalysisRun &_analysis;

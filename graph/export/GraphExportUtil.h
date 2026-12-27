@@ -65,4 +65,8 @@ namespace {
     inline PropValue str(std::string s) {
         return s.empty() ? PropValue{} : PropValue{std::move(s)};
     }
+
+    inline PropValue opt(uint32_t v) {
+        return v == ~0u ? PropValue{} : PropValue{int64_t(v)};
+    }
 };
