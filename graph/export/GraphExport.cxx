@@ -420,8 +420,33 @@ void GraphExport::createRC11() {
 }
 
 void GraphExport::createFindings() {
+    const PointsToAnalysis &pta = _analysis.pointsTo();
+
     auto accessFinding = [&](const Finding &f, const char *label, const char *kind, const std::string &key) {
         _data.node(std::string("Finding:") + label, key, getFindingProps(f, kind));
+
+        if (f.object != ~0u)
+            _data.edge("ON_OBJECT", "Finding", key, "MemoryObject", "O:" + std::to_string(f.object));
+
+        llvm::DenseSet<uint32_t> seen;
+        for (const WitnessAccess &w : f.accesses) {
+            const char *role = roleNames((unsigned int)w.role);
+
+            toInstr("WITNESS", "Finding", key, w.instr, {
+                {"role", std::string(role)},
+                {"write", w.isWrite},
+                {"atomic", w.atomic},
+            });
+
+            for (uint32_t t : w.threads)
+                _data.edge("BY_THREAD", "Finding", key, "Thread", "T:" + std::to_string(t),
+                    {{"role", std::string(role)}});
+
+            for (uint32_t l : w.locations) {
+                if (pta.locs[l].objectId == f.object && seen.insert(l).second)
+                    _data.edge("ON_LOCATION", "Finding", key, "Location", "L:" + std::to_string(l));
+            }
+        }
     };
 
     for (uint32_t k=0; k < _analysis.races().size(); k++)
@@ -453,6 +478,10 @@ void GraphExport::createFindings() {
 
         Properties props = getFindingProps(f, "deadlock");
         _data.node("Finding:Deadlock", key, props);
+
+        for (uint32_t i=0; i < f.lockEdges.size(); i++)
+            _data.edge("CYCLE", "Finding", key, "LockOrder",
+                "LE:" + std::to_string(f.lockEdges[i]), {{"step", int64_t(i)}});
     }
 }
 

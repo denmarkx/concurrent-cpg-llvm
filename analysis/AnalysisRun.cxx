@@ -91,6 +91,9 @@ std::vector<Finding> AnalysisRun::races() const {
 
         f.flags = accessFlags(r.a, r.b, r.objId);
         f.ffi = acrossBoundary({r.a, r.b});
+        f.object = r.objId;
+        f.accesses.push_back(getWitness(r.a, AccessRole::FIRST));
+        f.accesses.push_back(getWitness(r.b, AccessRole::FIRST));
 
         std::string pa = position(r.a);
         std::string pb = position(r.b);
@@ -118,6 +121,10 @@ std::vector<Finding> AnalysisRun::atomicity() const {
         f.flags = (accessFlags(a.first, a.other, obj) | accessFlags(a.second, a.other, obj)) & ~MAY_LOCKED; 
         f.where = position(a.first) + " .. " + position(a.second) + " / " + position(a.other);
         f.ffi = acrossBoundary({a.first, a.second, a.other});
+        f.object = obj;
+        f.accesses.push_back(getWitness(a.first, AccessRole::FIRST));
+        f.accesses.push_back(getWitness(a.second, AccessRole::SECOND));
+        f.accesses.push_back(getWitness(a.other, AccessRole::REMOTE));
 
         llvm::SparseBitVector<> common = _ls->getMayAt(a.first);
         common &= _ls->getMayAt(a.second);
@@ -161,7 +168,9 @@ std::vector<Finding> AnalysisRun::deadlocks() const {
             }
             where += (where.empty() ? "" : " -> ") + position(edge.via);
             at.push_back(edge.via);
+            f.lockEdges.push_back(e);
         }
+        f.cycles = cycles[k].second;
 
         f.ffi = acrossBoundary(at);
         f.where = std::to_string(c.edges.size()) + ": " + where;
@@ -218,4 +227,22 @@ bool AnalysisRun::acrossBoundary(llvm::ArrayRef<uint32_t> instrs) const {
     }
 
     return langs.size() > 1;
+}
+
+WitnessAccess AnalysisRun::getWitness(uint32_t instr, AccessRole role) const {
+    WitnessAccess w{instr, role};
+    if (const Access *acc = _accessAt.lookup(instr)) {
+        w.isWrite = acc->isWrite;
+        w.atomic = acc->atomic;
+        for (uint32_t l : acc->locations)
+            w.locations.push_back(l);
+    }
+
+    for (uint32_t t : _threads->getThreadsExecuting(instr))
+        w.threads.push_back(t);
+
+    const auto &must = _ls->getMustAt(instr);
+    for (uint32_t l : _ls->getMayAt(instr))
+        w.locks.push_back({l & ~sharedBit, (l & sharedBit) != 0, must.test(l)});
+    return w;
 }

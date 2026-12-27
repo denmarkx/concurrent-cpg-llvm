@@ -81,6 +81,11 @@ namespace {
         return names[static_cast<unsigned int>(r)];
     }
 
+    const char *roleNames(unsigned int i) {
+        static const char *roles[] = {"first", "second", "remote"};
+        return roles[i];
+    }
+
     inline std::string instKey(uint32_t instr) {
         return "I:" + std::to_string(instr);
     }

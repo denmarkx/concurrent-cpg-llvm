@@ -11,10 +11,18 @@
 #include "program/ProgramAnalysis.h"
 #include "analysis/LockOrder.h"
 #include "llvm/ADT/BitVector.h"
+#include "llvm/ADT/SmallVector.h"
 #include "llvm/IR/DebugInfoMetadata.h"
 #include <initializer_list>
 #include <memory>
 #include <vector>
+
+enum class AccessRole : uint8_t {
+    FIRST,
+    SECOND,
+    REMOTE
+};
+
 
 enum FindingFlag : unsigned {
     MAY_ALIAS = 1u << 0,
@@ -30,12 +38,32 @@ enum FindingType : uint8_t {
     DEADLOCK
 };
 
+struct HeldLock {
+    uint32_t loc;
+    bool shared;
+    bool must; // getmustat
+};
+
+struct WitnessAccess {
+    uint32_t instr;
+    AccessRole role;
+    bool isWrite = false;
+    bool atomic = false;
+    llvm::SmallVector<uint32_t, 2> threads;
+    llvm::SmallVector<uint32_t, 2> locations;
+    llvm::SmallVector<HeldLock, 2> locks;
+};
+
 struct Finding {
     FindingType type;
     size_t index;
     unsigned int flags = 0;
     bool ffi = false;
     std::string where;
+    uint32_t object = ~0u;
+    llvm::SmallVector<WitnessAccess, 4> accesses;
+    llvm::SmallVector<uint32_t, 4> lockEdges;
+    unsigned int cycles = 1;
 };
 
 class AnalysisRun {
@@ -61,6 +89,8 @@ private:
     std::string position(uint32_t instr) const;
     unsigned int accessFlags(uint32_t a, uint32_t b, uint32_t obj) const;
     bool acrossBoundary(llvm::ArrayRef<uint32_t> instrs) const;
+
+    WitnessAccess getWitness(uint32_t instr, AccessRole role) const;
 
 private:
     std::unique_ptr<ProgramAnalysis> _p;
