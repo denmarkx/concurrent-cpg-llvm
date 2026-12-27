@@ -10,6 +10,7 @@
 #include "graph/base/GraphInfo.h"
 #include "graph/base/GraphNode.h"
 #include "graph/base/NodeManager.h"
+#include "graph/nodes/AllocaNode.h"
 #include "parsing/GraphParserPass.h"
 #include "program/OperationSummary.h"
 #include "program/ProgramAnalysis.h"
@@ -232,15 +233,54 @@ void GraphExport::createMemoryLayer() {
         return instr ? p.getInstrId(instr) : ~0u;
     };
 
+    std::vector<std::string> objName(pta.objs.size());
+    for (uint32_t o=0; o < pta.objs.size(); o++) {
+        const PtsObj &po = pta.objs[o];
+        const GraphNode *n = po.site ? _nodeMgr.find(po.site) : nullptr;
+        auto *alloca = dynamic_cast<const AllocaNode*>(n);
+
+        std::string v = po.kind == ObjectKind::HEAP ? "heap " + loc(siteInstr(o), instrs)
+            : alloca ? (alloca->hasVariable() ? alloca->getName() : "")
+            : n && !llvm::isa<llvm::Instruction>(po.site) ? n->getName() : "";
+
+        objName[o] = llvm::StringRef(v).trim().empty() || v == "heap " ?
+            std::string(objectKindName(po.kind)) + " " + std::to_string(o) : v;
+    }
+
+    auto locName = [&](uint32_t loc) {
+        if (loc >= pta.locs.size())
+            return std::string("?");
+
+        uint64_t offset = pta.locs[loc].offset;
+        return objName[pta.locs[loc].objectId] + (offset ? "+" + std::to_string(offset) : "");
+    };
+
     for (uint32_t o = 0; o < pta.objs.size(); o++) {
         const PtsObj &po = pta.objs[o];
         std::string key = "O:" + std::to_string(o);
-        _data.node("MemoryObject", key, {
+
+        auto *site = llvm::dyn_cast_or_null<llvm::Instruction>(po.site);
+        auto *func = llvm::dyn_cast_or_null<llvm::Function>(po.site);
+
+        std::string kind = objectKindName(po.kind);
+        std::string location = site ? loc(siteInstr(o), instrs) : "?";
+
+        Properties props = display(
+            objName[o],
+            objName[o].rfind(kind, 0) == 0 ? "" : kind + " " + objName[o],
+            location
+        );
+
+        Properties memProps{
             {"kind", std::string(objectKindName(po.kind))},
             {"site", str(pta.getObjectName(o))},
             {"singleton", po.singleton},
             {"collapsed", po.collapsed},
-        });
+        };
+
+        props.insert(props.end(), memProps.begin(), memProps.end());
+
+        _data.node("MemoryObject", key, props);
 
         if (uint32_t i=siteInstr(o); i != ~0u) {
             if (i < instrs.size() && _nodeMgr.find(instrs[i]))
@@ -251,7 +291,14 @@ void GraphExport::createMemoryLayer() {
     }
 
     for (uint32_t l=0; l < pta.locs.size(); l++) {
-        _data.node("Location", "L:" + std::to_string(l), {{"offset", int64_t(pta.locs[l].offset)}});
+        uint64_t offset = pta.locs[l].offset;
+        Properties props = display(
+            locName(l),
+            offset ? objName[pta.locs[l].objectId] + " + " + std::to_string(offset) + " bytes" : ""
+        );
+        props.push_back({"offset", int64_t(offset)});
+
+        _data.node("Location", "L:" + std::to_string(l), props);
         _data.edge("FIELD_OF", "Location", "L:" + std::to_string(l), "MemObject", "O:" + std::to_string(pta.locs[l].objectId));
     }
 
@@ -328,13 +375,39 @@ void GraphExport::createThreadSyncLayer() {
         const SyncEvent &e = events[k];
         std::string key = "S:" + std::to_string(k);
 
-        _data.node("SyncEvent", key, {
+        std::string actor = "";
+        if (e.kind == SyncKind::SPAWN) {
+            for (const SpawnInfo &s : pta.spawns) {
+                if (s.site == e.instr && !s.routines.empty())
+                    actor = funcName(*s.routines.begin());
+            }
+        } else if (e.lockLocation != ~0u && !e.locations.empty()) {
+            uint32_t lockIdx = e.lockLocation != ~0u ? e.lockLocation : *e.locations.begin();
+            actor = loc(lockIdx, instrs);
+        }
+
+        std::string name = std::string(syncKindName(e.kind)) + (actor.empty() ? "" : " " + actor);
+        std::string location = loc(e.instr, instrs);
+
+        Properties props = display(
+            name,
+            name + (location.empty() ? "" : ", " + location) + "in "
+                + funcName(instrs[e.instr]->getFunction())
+                + (e.op ? " (" + e.op->symbol + ")" : ""),
+            location
+        );
+
+        Properties syncProps{
             {"kind", syncKindName(e.kind)},
             {"step", int64_t(e.step)},
             {"strong", e.strong},
             {"singleCallee", e.hasSingleCallee},
             {"row", str(e.op ? e.op->symbol : "")},
-        });
+        };
+
+        props.insert(props.end(), syncProps.begin(), syncProps.end());
+
+        _data.node("SyncEvent", key, props);
         toInstr("AT", "SyncEvent", key, e.instr);
 
         for (uint32_t l : e.locations) {
@@ -367,20 +440,64 @@ void GraphExport::createThreadSyncLayer() {
 }
 
 void GraphExport::createRC11() {
+    const ProgramAnalysis &p = _analysis.program();
+    const ThreadResolver &tr = _analysis.threads();
     const MemoryModel &mm = _analysis.memory();
     const MayRelations &may = _analysis.may();
     const std::vector<SyncEvent> &events = _analysis.syncEvents();
+    const Lockset &locks = _analysis.locks();
+    const auto instrs = p.getInstructions();
+
+    llvm::DenseMap<uint32_t, const Access*> accessAt;
+    for (const Access &a : locks.getAccesses().all())
+        accessAt[a.instr] = &a;
 
     llvm::DenseMap<uint32_t, std::pair<uint32_t, uint32_t>> eventsAt;
     for (const MemoryEvent &e : mm.getEvents()) {
         std::string key = "E:" + std::to_string(e.id);
+        std::string actor = "";
+        std::string name = getShortMemName(unsigned(e.kind));
+        std::string location = loc(e.instr, instrs);
+        std::string threads = "";
 
-        _data.node("MemoryEvent", key, {
+        if (e.kind == EventKind::START || e.kind == EventKind::EXIT) { // thread related
+            if (!e.threads.empty())
+                actor = threadName(*e.threads.begin(), tr, p);
+        }
+
+        else if (const Access *a = e.instr != ~0u ? accessAt.lookup(e.instr) : nullptr; a && !a->locations.empty()) {
+            actor = loc(*a->locations.begin(), instrs);
+        }
+
+        else if (e.instr != ~0u) {
+            if (auto *cb = llvm::dyn_cast<llvm::CallBase>(instrs[e.instr])) {
+                if (const auto *callee = cb->getCalledFunction())
+                    actor = funcName(callee);
+            }
+        }
+
+        if (!actor.empty())
+            name += " " + actor;
+
+        for (uint32_t t : e.threads)
+            threads += (threads.empty() ? "" : ", ") + threadName(t, tr, p);
+
+        Properties props = display(
+            name,
+            name + (location.empty() ? "" : ", " + location) 
+                + (threads.empty() ? "" : " [" + threads + "]"),
+            location
+        );
+
+        Properties memProps{
             {"kind", std::string(eventTypeName(e.kind))},
             {"rMode", std::string(orderName(e.rMode))},
             {"wMode", std::string(orderName(e.wMode))},
             {"value", e.constVal ? PropValue{int64_t(*e.constVal)} : PropValue{}}
-        });
+        } ;
+        props.insert(props.end(), memProps.begin(), memProps.end());
+
+        _data.node("MemoryEvent", key, props);
 
         if (e.instr != ~0u) {
             toInstr("EVENT_OF", "MemoryEvent", key, e.instr);

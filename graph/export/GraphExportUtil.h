@@ -2,9 +2,12 @@
 
 #include "analysis/MemoryModel.h"
 #include "analysis/MemoryModelRelations.h"
+#include "analysis/ThreadResolver.h"
 #include "andersen/PointsToAnalysis.h"
 #include "graph/base/GraphInfo.h"
+#include "graph/base/LLVMUtility.h"
 #include "graph/export/GraphSink.h"
+#include "program/ProgramAnalysis.h"
 #include "llvm/Demangle/Demangle.h"
 #include "llvm/Support/AtomicOrdering.h"
 #include <string>
@@ -120,4 +123,42 @@ namespace {
         }
         return std::string(v);
     }
+
+    inline Properties display(const std::string &name, const std::string &title="", const std::string &loc="") {
+        Properties props{{"name", name}};
+        if (!title.empty())
+            props.push_back({"title", title});
+        if (!loc.empty())
+            props.push_back({"loc", loc});
+        return props;
+    }
+
+    inline std::string funcName(const llvm::Function *f) {
+        return DisplayName::function(f->getName());
+    }
+
+    inline std::string loc(uint32_t i, const std::vector<const llvm::Instruction*> &instrs) {
+        return i < instrs.size() ? LLVMDebugUtil::location(instrs[i]) : std::string();
+    }
+
+    inline std::string threadName(uint32_t id, const ThreadResolver &tr, const ProgramAnalysis &p) {
+        const Thread &t = tr.getAllThreads()[id];
+        std::string entry = t.entries.empty() ? "?" : funcName(p.getFunctions()[t.entries[0]].f);
+        return t.parent == ~0u ? entry : "T" + std::to_string(id) + " " + entry;
+    }
+
+    inline std::string getShortMemName(unsigned int kind) {
+        static const char *memShortNames[] = {
+            "R",
+            "W",
+            "RMW",
+            "F",
+            "start",
+            "exit",
+            "lib",
+            "init"
+        };
+        return memShortNames[kind];
+    }
+
 };
