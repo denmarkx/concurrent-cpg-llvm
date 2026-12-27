@@ -22,6 +22,7 @@
 #include "llvm/Support/AtomicOrdering.h"
 #include "graph/export/GraphExportUtil.h"
 #include <algorithm>
+#include <set>
 #include <string>
 #include <variant>
 
@@ -603,39 +604,22 @@ void GraphExport::createRC11() {
 
 void GraphExport::createRAFindings() {
     const PointsToAnalysis &pta = _analysis.pointsTo();
+    const auto &races = _analysis.races();
+    const auto &atomicity = _analysis.atomicity();
 
-    auto accessFinding = [&](const Finding &f, const char *label, const char *kind, const std::string &key) {
-        _data.node(std::string("Finding:") + label, key, getFindingProps(f, kind));
+    for (uint32_t k=0; k < races.size(); k++) {
+        std::string key = "R:" + std::to_string(k);
+        _data.node("Finding:Race", key, getFindingProps(races[k], "race"));
 
-        if (f.object != ~0u)
-            _data.edge("ON_OBJECT", "Finding", key, "MemoryObject", "O:" + std::to_string(f.object));
+        addWitness(races[k], key);
+    }
 
-        llvm::DenseSet<uint32_t> seen;
-        for (const WitnessAccess &w : f.accesses) {
-            const char *role = roleNames((unsigned int)w.role);
+    for (uint32_t k=0; k < atomicity.size(); k++) {
+        std::string key = "A:" + std::to_string(k);
+        _data.node("Finding:Atomicity", key, getFindingProps(atomicity[k], "atomicity"));
 
-            toInstr("WITNESS", "Finding", key, w.instr, {
-                {"role", std::string(role)},
-                {"write", w.isWrite},
-                {"atomic", w.atomic},
-            });
-
-            for (uint32_t t : w.threads)
-                _data.edge("BY_THREAD", "Finding", key, "Thread", "T:" + std::to_string(t),
-                    {{"role", std::string(role)}});
-
-            for (uint32_t l : w.locations) {
-                if (pta.locs[l].objectId == f.object && seen.insert(l).second)
-                    _data.edge("ON_LOCATION", "Finding", key, "Location", "L:" + std::to_string(l));
-            }
-        }
-    };
-
-    for (uint32_t k=0; k < _analysis.races().size(); k++)
-        accessFinding(_analysis.races()[k], "Race", "race", "R:" + std::to_string(k));
-
-    for (uint32_t k=0; k < _analysis.atomicity().size(); k++)
-        accessFinding(_analysis.atomicity()[k], "Atomicity", "atomicity", "A:" + std::to_string(k));
+        addWitness(atomicity[k], key);
+    }
 }
 
 void GraphExport::createDLFindings() {
@@ -690,7 +674,9 @@ void GraphExport::createDLFindings() {
             {"length", int64_t(relock ? 1 : f.lockEdges.size())}
         };
         props.insert(props.end(), deadlockProps.begin(), deadlockProps.end());
+
         _data.node("Finding:Deadlock", key, props);
+        addWitness(f, key);
 
         // re-entrant:
         if (relock) {
@@ -841,4 +827,55 @@ std::string GraphExport::getNodeLoc(const llvm::Value *v) const {
 
     auto it = n->getProperties().find(NodeProperty::LOC);
     return it == n->getProperties().end() ? "" : std::string(toStringView(it->second));
+}
+
+void GraphExport::addWitness(const Finding &f, const std::string &key) {
+    const PointsToAnalysis &pta = _analysis.pointsTo();
+
+    if (f.object != ~0u)
+        _data.edge("ON_OBJECT", "Finding", key, "MemoryObject", "O:" + std::to_string(f.object));
+
+    llvm::DenseSet<uint32_t> seen;
+    std::set<std::tuple<unsigned int, uint32_t, uint32_t, uint32_t>> seenCross;
+
+    for (const WitnessAccess &w : f.accesses) {
+        Properties props{
+            {"role", std::string(roleNames((unsigned int)w.role))}
+        };
+
+        if (w.step != ~0u)
+            props.push_back({"step", int64_t(w.step)});
+
+        Properties writeProps = props;
+        if (w.step == ~0u)
+            props.insert(writeProps.end(), {
+                {"write", w.isWrite},
+                {"atomic", w.atomic}
+            });
+
+        toInstr("WITNESS", "Finding", key, w.instr, writeProps);
+
+        for (uint32_t t : w.threads)
+            _data.edge("BY_THREAD", "Finding", key, "Thread", "T:" + std::to_string(t), props);
+
+        for (uint32_t l : w.locations) {
+            if (pta.locs[l].objectId == f.object && seen.insert(l).second)
+                _data.edge("ON_LOCATION", "Finding", key, "Location", "L:" + std::to_string(l));
+        }
+
+        // this one is prone to duplicate edges, which is why we keep seen here.
+        for (const Crossing &x : w.crossings) {
+            if (!seenCross.insert({unsigned(w.role), w.step, x.instr, x.thread}).second)
+                continue;
+
+            Properties crossProps = props;
+            crossProps.insert(crossProps.end(), {
+                {"thread", int64_t(x.thread)},
+                {"fromLanguage", std::string(languageName(x.from))},
+                {"toLanguage", std::string(languageName(x.to))},
+                {"kind", std::string(x.spawn ? "spawn" : "call")},
+            });
+            toInstr("VIA_BOUNDARY", "Finding", key, x.instr, crossProps);
+        }
+    }
 }

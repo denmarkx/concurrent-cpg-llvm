@@ -59,12 +59,13 @@ private:
     void addCrossing(const char *type, uint32_t i, const llvm::Function &a,
         const llvm::Function &b, Properties props={});
 
+    void addWitness(const Finding &f, const std::string &key);
+
     bool hasInstr(uint32_t instr) const;
     const Name* getNodeNameOf(const llvm::Value *v);
     Properties getFindingProps(const Finding &f, const char *kind) const;
     std::string locName(uint32_t loc) const;
     std::string getNodeLoc(const llvm::Value*) const;
-
 
 private:
     const AnalysisRun &_analysis;
