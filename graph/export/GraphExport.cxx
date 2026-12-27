@@ -848,7 +848,7 @@ void GraphExport::addWitness(const Finding &f, const std::string &key) {
 
         Properties writeProps = props;
         if (w.step == ~0u)
-            props.insert(writeProps.end(), {
+            writeProps.insert(writeProps.end(), {
                 {"write", w.isWrite},
                 {"atomic", w.atomic}
             });
@@ -859,7 +859,7 @@ void GraphExport::addWitness(const Finding &f, const std::string &key) {
             _data.edge("BY_THREAD", "Finding", key, "Thread", "T:" + std::to_string(t), props);
 
         for (uint32_t l : w.locations) {
-            if (pta.locs[l].objectId == f.object && seen.insert(l).second)
+            if ((f.object == ~0u || pta.locs[l].objectId == f.object) && seen.insert(l).second)
                 _data.edge("ON_LOCATION", "Finding", key, "Location", "L:" + std::to_string(l));
         }
 
