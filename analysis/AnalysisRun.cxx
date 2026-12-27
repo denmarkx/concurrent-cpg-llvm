@@ -102,7 +102,7 @@ std::vector<Finding> AnalysisRun::computeRaces() const {
         f.ffi = acrossBoundary({r.a, r.b});
         f.object = r.objId;
         f.accesses.push_back(getWitness(r.a, AccessRole::FIRST));
-        f.accesses.push_back(getWitness(r.b, AccessRole::FIRST));
+        f.accesses.push_back(getWitness(r.b, AccessRole::SECOND));
         addCrossings(f);
 
         std::string pa = position(r.a);
@@ -185,13 +185,14 @@ std::vector<Finding> AnalysisRun::computeDeadlocks() const {
             uint32_t held = heldAcquire(edge.from, edge.at, edge.via, edge.thread);
             if (held != ~0u)
                 f.accesses.push_back(lockWitness(held, AccessRole::HELD, s, edge.from, edge.thread));
-            f.accesses.push_back(lockWitness(edge.at, AccessRole::TAKES, s, edge.from, edge.thread));
+            f.accesses.push_back(lockWitness(edge.at, AccessRole::TAKES, s, edge.to, edge.thread));
         }
 
         f.cycles = cycles[k].second;
-
         f.ffi = acrossBoundary(at);
         f.where = std::to_string(c.edges.size()) + ": " + where;
+
+        addCrossings(f);
         out.push_back(f);
     }
 
@@ -210,6 +211,8 @@ std::vector<Finding> AnalysisRun::computeDeadlocks() const {
         
         f.ffi = acrossBoundary({held, d.at});
         f.where = "1: " + (held != ~0u ? position(held) + " -> " : "") + position(d.at);
+
+        addCrossings(f);
         out.push_back(f);
     }
 
@@ -405,31 +408,30 @@ void AnalysisRun::addCrossings(Finding &f) const {
                     if (!spawns.count(e.site) && towards.try_emplace(e.caller, &e).second)
                         work.push_back(e.caller);
                 }
-
-                if (entry == ~0u)
-                    continue;
-
-                auto cross = [&](uint32_t site, uint32_t from, uint32_t to, bool spawn) {
-                    const llvm::Function &x = *funcs[from].f;
-                    const llvm::Function &y = *funcs[to].f;
-                    if (crossesLanguage(x, y))
-                        w.crossings.push_back({
-                            site,
-                            _index->getLanguage(x),
-                            _index->getLanguage(y),
-                            spawn, t
-                        });
-                };
-
-                // chain
-                for (const CallEdge *e = towards.lookup(entry); e; e = towards.lookup(e->callee))
-                    cross(e->site, e->caller, e->callee, false);
-
-                // spawn sites
-                if (th.site != ~0u)
-                    cross(th.site, _p->getFunctionByInstrId(th.site), entry, true);
             }
 
+            if (entry == ~0u)
+                continue;
+
+            auto cross = [&](uint32_t site, uint32_t from, uint32_t to, bool spawn) {
+                const llvm::Function &x = *funcs[from].f;
+                const llvm::Function &y = *funcs[to].f;
+                if (crossesLanguage(x, y))
+                    w.crossings.push_back({
+                        site,
+                        _index->getLanguage(x),
+                        _index->getLanguage(y),
+                        spawn, t
+                    });
+            };
+
+            // chain
+            for (const CallEdge *e = towards.lookup(entry); e; e = towards.lookup(e->callee))
+                cross(e->site, e->caller, e->callee, false);
+
+            // spawn sites
+            if (th.site != ~0u)
+                cross(th.site, _p->getFunctionByInstrId(th.site), entry, true);
         }
     }
 }
