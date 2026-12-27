@@ -1,8 +1,11 @@
 #pragma once
 
+#include "llvm/ADT/StringRef.h"
 #include "llvm/BinaryFormat/Dwarf.h"
+#include "llvm/Demangle/Demangle.h"
 #include "llvm/IR/DebugInfoMetadata.h"
 #include "llvm/Support/Casting.h"
+#include "llvm/Support/Path.h"
 #include "llvm/IR/Metadata.h"
 
 #include <unordered_map>
@@ -95,4 +98,62 @@ namespace LLVMDebugUtil {
         if (index >= typeArray->getNumOperands()) return "void";
         return getTypeStr(typeArray->getOperand(index).get());
     }
+
+    inline std::string location(const llvm::DILocation *loc) {
+        while (loc && loc->getInlinedAt())
+            loc = loc->getInlinedAt();
+        if (!loc || !loc->getLine())
+            return "";
+        return llvm::sys::path::filename(loc->getFilename().str()).str() + ":" +
+            std::to_string(loc->getLine());
+    }
+
+    inline std::string location(const llvm::Instruction *instr) {
+        return instr ? location(instr->getDebugLoc().get()) : "";
+    }
+
+    inline std::string location(llvm::StringRef file, unsigned int line) {
+        return file.empty() || !line ? "" :
+            llvm::sys::path::filename(file).str() + ":" + std::to_string(line);
+    }
 };
+
+namespace DisplayName {
+    // std::sync::mutex::Mutex<T>::lock -> Mutex::lock
+    inline std::string function(llvm::StringRef symbol) {
+        std::string s = llvm::demangle(symbol.str());
+        std::string out = "";
+
+        int depth = 0;
+        for (char c : s) {
+            if (c == '<') {
+                depth++;
+                continue;
+            }
+            if (c == '>') {
+                if (depth)
+                    depth--;
+                continue;
+            }
+            if (!depth)
+                out += c;
+        }
+
+        bool callOp = llvm::StringRef(out).contains("operator()");
+        if (size_t k=out.find('('); k != std::string::npos && k>0)
+            out.resize(k);
+
+        if (callOp)
+            out += "()";
+
+        if (size_t k = out.rfind("::h"); k != std::string::npos && out.size()-k == 19)
+            out.resize(k);
+
+        if (size_t a = out.rfind("::"); a != std::string::npos && a > 0) {
+            if (size_t b = out.rfind("::", a-1); b != std::string::npos)
+                out = out.substr(b + 2);
+        }
+
+        return out.empty() ? s : out;
+    }
+}

@@ -21,6 +21,9 @@ public:
     static char ID;
 
 private:
+    void finishNames(NodeManager &nodeMgr);
+
+private:
     NodeManager &_nodeMgr;
     KeepF _keep;
     bool _allGlobals;

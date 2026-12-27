@@ -21,6 +21,7 @@ public:
     }
 
     void setVariable(const llvm::DILocalVariable *dbgVar) {
+        _hasVariable = true;
         setName(dbgVar->getName().str());
         addProperty(NodeProperty::ALLOCATED_TYPE, LLVMDebugUtil::getTypeStr(dbgVar->getRawType()));
         addProperties({
@@ -28,4 +29,11 @@ public:
             {NodeProperty::DBG_LINE, std::to_string(dbgVar->getLine())},
         });
     }
+
+    bool hasVariable() const {
+        return _hasVariable;
+    }
+
+private:
+    bool _hasVariable =false;
 };

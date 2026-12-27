@@ -2,6 +2,7 @@
 
 #include "graph/base/GraphInfo.h"
 #include "graph/base/GraphNode.h"
+#include "graph/base/LLVMUtility.h"
 #include "graph/nodes/FunctionNode.h"
 #include "graph/nodes/ParameterNode.h"
 #include "llvm/IR/GlobalAlias.h"
@@ -11,8 +12,13 @@
 
 class CallBaseNode : public GraphNode {
 public:
+    static std::string getCallName(const llvm::CallBase *inst) {
+        auto *f = llvm::dyn_cast<llvm::Function>(inst->getCalledOperand()->stripPointerCastsAndAliases());
+        return f ? DisplayName::function(f->getName()) + "()" : "indirect call";
+    }
+
     CallBaseNode(const llvm::CallBase *inst, NodeManager *nodeMgr, NodeType type, std::vector<std::string_view> labels) :
-        GraphNode(inst, nodeMgr, type, inst->getCalledOperand()->getName().str(), labels) {
+        GraphNode(inst, nodeMgr, type, getCallName(inst), labels) {
 
         const llvm::Value *calleeValue = inst->getCalledOperand()->stripPointerCastsAndAliases();
         const llvm::Function *callee = dyn_cast<llvm::Function>(calleeValue);

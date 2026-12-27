@@ -5,6 +5,7 @@
 #include "andersen/PointsToAnalysis.h"
 #include "graph/base/GraphInfo.h"
 #include "graph/export/GraphSink.h"
+#include "llvm/Demangle/Demangle.h"
 #include "llvm/Support/AtomicOrdering.h"
 #include <string>
 

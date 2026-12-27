@@ -146,6 +146,8 @@ enum NodeProperty {
     DBG_FILE,
     DBG_LINE,
     DBG_COLUMN,
+    TITLE,
+    LOC,
 
     // Landing pad flags:
     LANDING_FLAG,
@@ -227,6 +229,8 @@ constexpr std::string_view node_property_string(NodeProperty prop) {
         case NodeProperty::DBG_LINE: return "line";
         case NodeProperty::DBG_COLUMN: return "column";
         case NodeProperty::LANDING_FLAG: return "landing_flag";
+        case NodeProperty::TITLE: return "title";
+        case NodeProperty::LOC: return "location";
         default: return "Unknown";
     }
 };

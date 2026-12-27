@@ -1,6 +1,7 @@
 #include "GraphParserPass.h"
 
 #include "llvm/ADT/DenseMap.h"
+#include "llvm/Analysis/ValueTracking.h"
 #include "llvm/IR/BasicBlock.h"
 #include "llvm/IR/DebugInfoMetadata.h"
 #include "llvm/IR/DebugProgramInstruction.h"
@@ -36,6 +37,36 @@ namespace {
         from.addEdge(to, EdgeType::CFG, {{EdgeProperty::CFG_TYPE, cfg_property_string(type)}});
     }
 };
+
+void GraphParserPass::finishNames(NodeManager &nodeMgr) {
+    auto variable = [&](const llvm::Value *ptr) -> std::string {
+        const llvm::Value *o = llvm::getUnderlyingObject(ptr, 8);
+        const GraphNode *n = nodeMgr.find(o);
+        auto *a = dynamic_cast<const AllocaNode *>(n);
+        bool named = n && (llvm::isa<llvm::GlobalVariable>(o) || (a && a->hasVariable()));
+        return named ? " " + n->getName() : "";
+    };
+
+    for (const GraphNode *c : nodeMgr.getAllNodes()) {
+        GraphNode *n = const_cast<GraphNode *>(c);
+        if (auto *i = llvm::dyn_cast_or_null<llvm::Instruction>(n->getValue())) {
+            if (auto *s = llvm::dyn_cast<llvm::StoreInst>(i))
+                n->setName("store" + variable(s->getPointerOperand()));
+            else if (auto *l = llvm::dyn_cast<llvm::LoadInst>(i))
+                n->setName("load" + variable(l->getPointerOperand()));
+            else if (auto *r = llvm::dyn_cast<llvm::AtomicRMWInst>(i))
+                n->setName("rmw" + variable(r->getPointerOperand()));
+            else if (auto *x = llvm::dyn_cast<llvm::AtomicCmpXchgInst>(i))
+                n->setName("cmpxchg" + variable(x->getPointerOperand()));
+            else if (auto *a = dynamic_cast<AllocaNode *>(n); a ? !a->hasVariable() : !llvm::isa<llvm::CallBase>(i))
+                n->setName(std::string(i->getOpcodeName()) + (i->hasName() ? " %" + i->getName().str() : ""));
+
+            std::string loc = LLVMDebugUtil::location(i);
+            n->addProperty(NodeProperty::TITLE, n->getName() + (loc.empty() ? "" : ", " + loc) + " in " +
+                DisplayName::function(i->getFunction()->getName()));
+        }
+    }
+}
 
 bool GraphParserPass::runOnModule(llvm::Module &module) {
     if (_allGlobals) {
@@ -102,6 +133,7 @@ bool GraphParserPass::runOnModule(llvm::Module &module) {
         }
     }
 
+    finishNames(_nodeMgr);
     return false;
 }
 

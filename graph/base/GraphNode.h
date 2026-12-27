@@ -32,6 +32,7 @@ public:
 
     void setNameAsDump();
     const std::string& getName() const;
+    void setName(std::string name);
 
     const unsigned int getID() const;
 
@@ -55,7 +56,6 @@ public:
 
 protected:
     void handleDebugLocation(const llvm::DebugLoc&);
-    void setName(std::string name);
 
 private:
     void handleDebugMetadata();

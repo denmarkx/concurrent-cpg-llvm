@@ -1,4 +1,6 @@
 #include "GraphNode.h"
+#include "graph/base/GraphInfo.h"
+#include "graph/base/LLVMUtility.h"
 #include "llvm/IR/DebugInfoMetadata.h"
 
 GraphNode::GraphNode(
@@ -43,6 +45,11 @@ void GraphNode::handleDebugLocation(const llvm::DebugLoc &loc) {
 
     while (d->getInlinedAt())
         d = d->getInlinedAt();
+
+    if (!d->getLine())
+        return;
+
+    addProperty(NodeProperty::LOC, LLVMDebugUtil::location(d));
     
     llvm::DIScope *scope = dyn_cast<llvm::DIScope>(loc.getScope());
     addProperties({

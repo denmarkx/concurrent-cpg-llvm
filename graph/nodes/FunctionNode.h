@@ -6,6 +6,7 @@
 #include "graph/nodes/BasicBlockNode.h"
 #include "graph/nodes/ParameterNode.h"
 #include "graph/nodes/ReturnNode.h"
+#include "llvm/Demangle/Demangle.h"
 #include "llvm/IR/DebugInfoMetadata.h"
 #include "llvm/IR/Metadata.h"
 
@@ -16,7 +17,11 @@
 class FunctionNode : public GraphNode {
 public:
     FunctionNode(const llvm::Function *f, NodeManager *nodeMgr) :
-        GraphNode(f, nodeMgr, NodeType::FUNCTION, f->getName().str(), {"Function"}) {}
+        GraphNode(f, nodeMgr, NodeType::FUNCTION, f->getName().str(), {"Function"}) {
+
+        if (std::string d = llvm::demangle(f->getName().str()); d != getName())
+            addProperty(NodeProperty::TITLE, d);
+    }
 
     void postInit(const llvm::Function *f) {
         // Functions are not instructions..but they can also get debug loc info:
@@ -32,6 +37,7 @@ public:
             addProperties({
                 {NodeProperty::DBG_FILE, subprogram->getFile()->getFilename().str()},
                 {NodeProperty::DBG_LINE, std::to_string(subprogram->getLine())},
+                {NodeProperty::LOC, LLVMDebugUtil::location(subprogram->getFilename(), subprogram->getLine())},
             });
         }
 
