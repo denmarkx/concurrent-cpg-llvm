@@ -122,6 +122,7 @@ void GraphExport::exportGraph() {
 
     GraphParserPass::finishNames(_nodeMgr);
 
+    _sink.begin();
     createComponents();
     createFFICrossings();
     createMemoryLayer();

@@ -1,9 +1,10 @@
 #include "BoltSink.h"
 #include "graph/export/GraphSink.h"
-#include "llvm/Support/raw_ostream.h"
+#include "util/Debug.h"
 #include <set>
 
 void BoltSink::begin() {
+    execute("MATCH (n) DETACH DELETE n");
 }
 
 void BoltSink::node(llvm::StringRef label, llvm::StringRef id, const Properties &props) {
@@ -21,6 +22,11 @@ void BoltSink::edge(llvm::StringRef type, llvm::StringRef fromLabel, llvm::Strin
 }
 
 bool BoltSink::end() {
+    for (const auto &[label, rows] : _nodes) {
+        llvm::StringRef str = label;
+        schema(str.split(":").first.str());
+    }
+
     int batch = 5000;
     for (const auto &[label, rows] : _nodes) {
         for (size_t k=0; k < rows.size(); k += batch) {
@@ -53,17 +59,34 @@ bool BoltSink::end() {
                 toLabel + " {id: r.to}) CREATE (a)-[e:" + type + "]->(b)" + set + " RETURN count(e)", part);
         }
     }
-    return true;
+
+    if (_valid)
+        INFO("Successfully loaded graph into Neo4j.");
+    else
+        ERROR("Graph load failed:\n{}", _error);
+    return _valid;
 }
 
 bool BoltSink::execute(const std::string &cypher, const std::vector<Properties> &rows) {
-    int64_t x = 0;
-    _bolt.run(cypher, rows, {}, x);
-    return true;
+    if (!_valid)
+        return false;
+
+    int64_t code = -1;
+    std::string err;
+    if (!_bolt.run(cypher, rows, {}, code, err)) {
+        _valid = false;
+        _error = err + "\n in: " + cypher.substr(0, 200);
+    }
+
+    return _valid;
 }
 
 bool BoltSink::schema(const std::string &label) {
-    return false;
+    if (!_schemaDone.insert(label).second)
+        return _valid;
+
+    return execute("CREATE CONSTRAINT " + label + "_id IF NOT EXISTS FOR (n:"
+        + label + ") REQUIRE n.id IS UNIQUE");
 }
 
 std::string BoltSink::labelsOf(llvm::StringRef label) {

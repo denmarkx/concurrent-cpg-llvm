@@ -3,6 +3,7 @@
 #include "graph/export/GraphSink.h"
 #include "graph/export/BoltTransport.h"
 #include <map>
+#include <unordered_set>
 #include <vector>
 
 
@@ -25,4 +26,8 @@ private:
     std::map<std::tuple<std::string, std::string, std::string>, std::vector<Properties>> _edges;
 
     BoltTransport _bolt;
+
+    bool _valid = true;
+    std::string _error;
+    std::unordered_set<std::string> _schemaDone;
 };
