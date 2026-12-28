@@ -337,6 +337,7 @@ void Andersen::addConstantExprConstraints(const Constant *c) {
 }
 
 void Andersen::collectConstraintsForInstruction(const Instruction *inst) {
+  _collectingAt = inst;
   if (const auto *si = dyn_cast<StoreInst>(inst); si && isCarrier(si->getValueOperand()->getType()))
     addBlobStore(si->getPointerOperand(), si->getValueOperand());
   if (const auto *ri = dyn_cast<ReturnInst>(inst); ri && ri->getReturnValue() && isCarrier(ri->getReturnValue()->getType()))
@@ -758,7 +759,7 @@ void Andersen::addConstraintForCallee(const CallBase *cs, const Function *callee
     if (typeContainsPointer(cs->getType())) {
       NodeIndex ret = nodeFactory.getValueNodeFor(cs);
       if (ret != AndersNodeFactory::InvalidIndex) {
-        constraints.emplace_back(AndersConstraint::ADDR_OF, ret, nodeFactory.createObjectNode(cs));
+        constraints.emplace_back(AndersConstraint::ADDR_OF, ret, nodeFactory.getObjectForCall(cs));
         if (w->second >= 0 && unsigned(w->second) < cs->arg_size()) {
           NodeIndex old = nodeFactory.getValueNodeFor(cs->getArgOperand(w->second));
           if (old != AndersNodeFactory::InvalidIndex) {
@@ -774,7 +775,7 @@ void Andersen::addConstraintForCallee(const CallBase *cs, const Function *callee
     if (typeContainsPointer(cs->getType())) {
       NodeIndex ret = nodeFactory.getValueNodeFor(cs);
       if (ret != AndersNodeFactory::InvalidIndex)
-        constraints.emplace_back(AndersConstraint::ADDR_OF, ret, nodeFactory.createObjectNode(cs));
+        constraints.emplace_back(AndersConstraint::ADDR_OF, ret, nodeFactory.getObjectForCall(cs));
     }
     return;
   }
@@ -829,7 +830,7 @@ void Andersen::addConstraintForUnknownCall(const CallBase *cs) {
   if (lib && lib->isDeclaration() && !retainers.contains(lib->getName())) {
     NodeIndex retIndex = typeContainsPointer(cs->getType()) ? nodeFactory.getValueNodeFor(cs) : AndersNodeFactory::InvalidIndex;
     if (retIndex != AndersNodeFactory::InvalidIndex)
-      constraints.emplace_back(AndersConstraint::ADDR_OF, retIndex, nodeFactory.createObjectNode(cs));
+      constraints.emplace_back(AndersConstraint::ADDR_OF, retIndex, nodeFactory.getObjectForCall(cs));
     for (const Use &arg : cs->args()) {
       if (!typeContainsPointer(arg->getType()))
         continue;

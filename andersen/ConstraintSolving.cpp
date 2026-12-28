@@ -573,7 +573,6 @@ bool Andersen::gepLeavesObject(NodeIndex obj, int64_t offset) const {
 }
 
 NodeIndex Andersen::fieldObjectAt(NodeIndex obj, int64_t offset, unsigned stride) {
-  unsigned before = nodeFactory.getNumNodes();
   unsigned needStride = 0;
 
   // a global or stack slot step inside an array member of a typed object,
@@ -614,8 +613,6 @@ NodeIndex Andersen::fieldObjectAt(NodeIndex obj, int64_t offset, unsigned stride
     assert(!needStride && "Stride did not settle");
   }
 
-  if (fieldObj >= before)
-    replayMemcpyIfNew(fieldObj);
   return fieldObj;
 }
 
@@ -669,9 +666,6 @@ void Andersen::fireDeferredCall(const DeferredCall &d, NodeIndex v) {
   case DeferredCall::Spawn:
     if (isCode)
       bindSpawnRoutine(d.idx, f);
-    break;
-  case DeferredCall::Memcpy:
-    copyMemcpyContents(d.idx, v, d.isSource);
     break;
   }
 }
@@ -748,100 +742,6 @@ void Andersen::bindEscapedFunction(const Function *f) {
   NodeIndex vaIndex = nodeFactory.getVarargNodeFor(f);
   if (vaIndex != AndersNodeFactory::InvalidIndex)
     constraints.emplace_back(AndersConstraint::COPY, vaIndex, univIndex);
-}
-
-void Andersen::copyMemcpyContents(unsigned idx, NodeIndex v, bool isSource) {
-  MemcpySite &site = _memcpySites[idx];
-  auto &mine = isSource ? site.srcObjs : site.dstObjs;
-  if (llvm::is_contained(mine, v))
-    return;
-
-  mine.push_back(v);
-  SmallVector<NodeIndex, 2> others = isSource ? site.dstObjs : site.srcObjs;
-
-  const auto fieldless = [&](NodeIndex n) {
-    if (n == nodeFactory.getUniversalObjNode())
-      return true;
-    const Value *val = nodeFactory.getValueForNode(n);
-    return val && isa<Function>(val);
-  };
-
-  const auto strideOne = [&](NodeIndex base) {
-    if (nodeFactory.getObjectStride(base) != 1)
-      setObjectStride(base, 1);
-  };
-
-  for (NodeIndex other : others) {
-    NodeIndex src = isSource ? v : other;
-    NodeIndex dst = isSource ? other : v;
-  
-    if (src == nodeFactory.getNullObjectNode() || dst == nodeFactory.getNullObjectNode())
-      continue;
-
-    NodeIndex sBase = nodeFactory.getRawFieldBase(src), dBase = nodeFactory.getRawFieldBase(dst);
-    if (isReadOnlyObject(dst))
-      continue;
-
-    // a constant src copied into a universal has every field flow out and the src keeps fields
-    if (fieldless(dst) && !fieldless(src) && isReadOnlyObject(src)) {
-      SmallVector<uint64_t, 8> offsets(nodeFactory.getFieldOffsets(sBase));
-      offsets.push_back(0);
-
-      for (uint64_t k : offsets) {
-        constraints.emplace_back(AndersConstraint::COPY, dst, fieldObjectAt(sBase, int64_t(k), 0));
-      }
-
-      _memcpyPairs[sBase].push_back({0, dst, std::nullopt});
-      continue;
-    }
-
-    if (fieldless(src) || fieldless(dst)) {
-      if (!fieldless(src)) strideOne(sBase);
-      if (!fieldless(dst)) strideOne(dBase);
-      constraints.emplace_back(AndersConstraint::COPY,
-        fieldless(dst) ? dst : dBase,
-        fieldless(src) ? src : sBase);
-      continue;
-    }
-
-    if (!site.len) {
-      strideOne(sBase);
-      strideOne(dBase);
-    }
-
-    uint64_t sOff = nodeFactory.getFieldOffset(src), dOff = nodeFactory.getFieldOffset(dst);
-    SmallVector<uint64_t, 8> offsets(nodeFactory.getFieldOffsets(sBase));
-    offsets.push_back(0);
-
-    for (uint64_t k : offsets) {
-      if (unsigned st = nodeFactory.getObjectStride(sBase))
-        k %= st;
-      if (k < sOff || (site.len && k >= sOff + *site.len))
-        continue;
-      NodeIndex from = fieldObjectAt(sBase, int64_t(k), 0);
-      NodeIndex to = fieldObjectAt(dBase, int64_t(dOff + (k - sOff)), 0);
-      constraints.emplace_back(AndersConstraint::COPY, to, from);
-    }
-    _memcpyPairs[sBase].push_back({sOff, dst, site.len});
-  }
-}
-
-void Andersen::replayMemcpyIfNew(NodeIndex fieldObj) {
-  NodeIndex base = nodeFactory.getRawFieldBase(fieldObj);
-  uint64_t k = nodeFactory.getFieldOffset(fieldObj);
-  auto itr = _memcpyPairs.find(base);
-  if (itr == _memcpyPairs.end())
-    return;
-
-  SmallVector<MemcpyPair, 1> pairs(itr->second);
-  for (const MemcpyPair &p : pairs) {
-    if (k < p.srcOff || (p.len && k >= p.srcOff + *p.len))
-      continue;
-    NodeIndex dBase = nodeFactory.getRawFieldBase(p.dst);
-    uint64_t dOff = nodeFactory.getFieldOffset(p.dst);
-    NodeIndex to = fieldObjectAt(dBase, int64_t(dOff + (k - p.srcOff)), 0);
-    constraints.emplace_back(AndersConstraint::COPY, to, fieldObj);
-  }
 }
 
 /// solveConstraints - This stage iteratively processes the constraints list

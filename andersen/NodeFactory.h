@@ -139,6 +139,7 @@ public:
   NodeIndex getObjectNodeFor(const llvm::Value *val,  FieldType fields={}) const;
   NodeIndex getObjectNodeForConstant(const llvm::Constant *c,  FieldType fields={}) const;
   NodeIndex getObjectNodeForAlias(const llvm::Constant *c, FieldType fields={}) const;
+  NodeIndex getObjectForCall(const llvm::Value *cs);
   NodeIndex getReturnNodeFor(const llvm::Function *f) const;
   NodeIndex getVarargNodeFor(const llvm::Function *f) const;
 

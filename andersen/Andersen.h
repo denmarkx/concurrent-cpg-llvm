@@ -72,7 +72,7 @@ private:
   const OperationIndex *_primitives = nullptr;
 
   struct DeferredCall {
-    enum Kind { Indirect, Escaped, Spawn, Memcpy } kind;
+    enum Kind { Indirect, Escaped, Spawn } kind;
     const llvm::CallBase *cs = nullptr;
     unsigned idx = 0;
     bool isSource = false;
@@ -80,27 +80,17 @@ private:
 
   llvm::DenseMap<NodeIndex, llvm::SmallVector<DeferredCall, 1>> _deferredCalls;
 
-  struct MemcpySite {
-    std::optional<uint64_t> len;
-    llvm::SmallVector<NodeIndex, 2> srcObjs, dstObjs;
-  };
-
-  std::vector<MemcpySite> _memcpySites;
   std::vector<NodeIndex> _joinRetvals, _routineRets;
   llvm::DenseMap<const llvm::Function *, NodeIndex> _staticObjects;
-
-  struct MemcpyPair { 
-    uint64_t srcOff; NodeIndex dst; 
-    std::optional<uint64_t> len;
-  };
-
-  llvm::DenseMap<NodeIndex, llvm::SmallVector<MemcpyPair, 1>> _memcpyPairs;
 
   struct SolverState;
   SolverState *_solver = nullptr;
   std::vector<std::pair<NodeIndex, DeferredCall>> _deferredAdded;
 
   const llvm::DataLayout *_layout = nullptr;
+
+  llvm::DenseMap<NodeIndex, const llvm::Instruction*> _copySteps;
+  const llvm::Instruction *_collectingAt = nullptr;
 
   std::optional<std::array<uint64_t, 3>> arrayMember(NodeIndex base, uint64_t at, uint64_t want=0) const;
 
@@ -189,8 +179,6 @@ private:
   bool isCarrier(const llvm::Type *t) const;
 
   void bindEscapedFunction(const llvm::Function *f);
-  void copyMemcpyContents(unsigned idx, NodeIndex obj, bool isSource);
-  void replayMemcpyIfNew(NodeIndex fieldObj);
   
   void smashArray(NodeIndex base, const std::array<uint64_t, 3> &arr, uint64_t move);
   bool stepIllTyped(NodeIndex obj, NodeIndex gepDst) const;

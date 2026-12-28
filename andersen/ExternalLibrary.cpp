@@ -162,11 +162,44 @@ bool Andersen::isKnownExternal(StringRef name) {
          lookupName(convertFuncs, n);
 }
 
+static constexpr uint64_t CopyMax = 1024;
+
 void Andersen::addMemcpyConstraint(NodeIndex dst, NodeIndex src, std::optional<uint64_t> len) {
-  unsigned idx = _memcpySites.size();
-  _memcpySites.push_back({len, {}, {}});
-  addDeferredCall(src, {DeferredCall::Memcpy, nullptr, idx, true});
-  addDeferredCall(dst, {DeferredCall::Memcpy, nullptr, idx, false});
+  const uint64_t ptrSize = _layout ? _layout->getPointerSize() : 8;
+
+  // we make an attempt to do this at its own site instead of continuously propagating.
+  // the continuous approach made larger things like libgit2 run out of memory on test machine
+  if (len && *len / ptrSize < CopyMax) {
+    for (uint64_t k=0; k + ptrSize <= *len; k+= ptrSize) {
+      NodeIndex s = src;
+      NodeIndex d = dst;
+      if (k) {
+        s = nodeFactory.createValueNode();
+        d = nodeFactory.createValueNode();
+        constraints.emplace_back(AndersConstraint::GEP, s, src, int64_t(k), 0);
+        constraints.emplace_back(AndersConstraint::GEP, d, dst, int64_t(k), 0);
+      }
+
+      NodeIndex t = nodeFactory.createValueNode();
+      constraints.emplace_back(AndersConstraint::LOAD, t, s);
+      constraints.emplace_back(AndersConstraint::STORE, d, t);
+    }
+    return;
+  }
+
+  NodeIndex s = nodeFactory.createValueNode();
+  NodeIndex d = nodeFactory.createValueNode();
+  NodeIndex t = nodeFactory.createValueNode();
+
+  if (_collectingAt) {
+    _copySteps[s] = _collectingAt;
+    _copySteps[d] = _collectingAt;
+  }
+
+  constraints.emplace_back(AndersConstraint::GEP, s, src, 0, 1);
+  constraints.emplace_back(AndersConstraint::GEP, d, dst, 0, 1);
+  constraints.emplace_back(AndersConstraint::LOAD, t, s);
+  constraints.emplace_back(AndersConstraint::STORE, d, t);
 }
 
 // This function identifies if the external callsite is a library function call,
@@ -209,7 +242,7 @@ bool Andersen::addConstraintForExternalLibrary(const CallBase *cs, const Functio
   if (lookupName(mallocFuncs, n) || isReallocLike ||
       (kind & AllocFnKind::Alloc) != AllocFnKind::Unknown ||
       (_primitives && _primitives->isAllocator(*f))) {
-    NodeIndex objIndex = nodeFactory.createObjectNode(cs);
+    NodeIndex objIndex = nodeFactory.getObjectForCall(cs);
     if (name == "posix_memalign") {
       NodeIndex outIndex = argNode(0);
       NodeIndex newPtr = nodeFactory.createValueNode();
@@ -230,7 +263,6 @@ bool Andersen::addConstraintForExternalLibrary(const CallBase *cs, const Functio
       NodeIndex oldIndex = argNode(oldArg);
       if (oldIndex != AndersNodeFactory::InvalidIndex) {
         constraints.emplace_back(AndersConstraint::COPY, retIndex, oldIndex);
-        addMemcpyConstraint(retIndex, oldIndex, std::nullopt);
       }
     }
     return true;

@@ -414,3 +414,8 @@ std::optional<std::pair<uint64_t, uint64_t>> AndersNodeFactory::smashedRange(Nod
   }
   return std::nullopt;
 }
+
+NodeIndex AndersNodeFactory::getObjectForCall(const llvm::Value *cs) {
+  NodeIndex o = getObjectNodeFor(cs);
+  return o != InvalidIndex ? o : createObjectNode(cs);
+}
