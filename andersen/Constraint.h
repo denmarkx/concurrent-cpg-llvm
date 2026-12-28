@@ -29,16 +29,18 @@ private:
   NodeIndex src;
   int64_t offset;
   unsigned int stride;
+  uint32_t arr = ~0u;
 
 public:
-  AndersConstraint(ConstraintType Ty, NodeIndex D, NodeIndex S, int64_t O = 0, unsigned ST = 0)
-      : type(Ty), dest(D), src(S), offset(O), stride(ST) {}
+  AndersConstraint(ConstraintType Ty, NodeIndex D, NodeIndex S, int64_t O = 0, unsigned ST = 0, uint32_t A = ~0u)
+      : type(Ty), dest(D), src(S), offset(O), stride(ST), arr(A) {}
 
   ConstraintType getType() const { return type; }
   NodeIndex getDest() const { return dest; }
   NodeIndex getSrc() const { return src; }
   int64_t getOffset() const { return offset; }
   unsigned int getStride() const { return stride; }
+  uint32_t getArr() const { return arr; }
 
   bool operator==(const AndersConstraint &RHS) const {
     return RHS.type == type && RHS.dest == dest && RHS.src == src;

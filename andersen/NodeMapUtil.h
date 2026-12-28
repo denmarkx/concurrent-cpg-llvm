@@ -15,6 +15,16 @@ struct GEPOffset {
     unsigned int stride = 0;
 };
 
+struct StepArray {
+    uint64_t start = 0;
+    uint64_t end = 0;
+    uint64_t elem = 0;
+
+    bool known() const {
+        return elem != 0;
+    }
+};
+
 namespace NodeMapUtil {
     using FieldType = llvm::SmallVector<unsigned int, 4>;
 
@@ -362,5 +372,73 @@ namespace NodeMapUtil {
         }
         steps.push_back(cur);
         return steps;
+    }
+
+    /*
+     * for each step of getGEPSteps, the array its var idx runs over as {start, end, element size}
+     * relative to the ptr the step starts from
+    */
+    inline llvm::SmallVector<StepArray, 2> getGEPStepArrays(const GEPOperator *gep, const DataLayout &layout) {
+        llvm::SmallVector<StepArray, 2> out;
+        StepArray curArr;
+        int64_t pre = 0;
+        bool varSeen = false;
+        Type *t = gep->getSourceElementType();
+        bool first = true;
+
+        for (auto idx = gep->idx_begin(); idx != gep->idx_end(); ++idx) {
+            const auto *ci = dyn_cast<ConstantInt>(idx->get());
+            if (first) {
+                first = false;
+                uint64_t size = layout.getTypeAllocSize(t);
+                if (ci)
+                    pre += ci->getSExtValue() * int64_t(size);
+                else
+                    varSeen = true; // this is probably ptr arithmetic..i hope at least
+                continue;
+            }
+
+            if (auto *st = dyn_cast<StructType>(t)) {
+                unsigned field = unsigned(cast<ConstantInt>(idx->get())->getZExtValue());
+                if (!varSeen)
+                    pre += int64_t(layout.getStructLayout(st)->getElementOffset(field));
+                t = st->getElementType(field);
+                continue;
+            }
+
+            Type *el = nullptr;
+            uint64_t n = 0;
+            if (auto *at = dyn_cast<ArrayType>(t)) { 
+                el = at->getElementType();
+                n = at->getNumElements();
+            }
+
+            else if (auto *vt = dyn_cast<FixedVectorType>(t)) {
+                el = vt->getElementType();
+                n = vt->getNumElements();
+            }
+
+            else {
+                break;
+            }
+
+            uint64_t size = layout.getTypeAllocSize(el);
+            if (ci) {
+                if (!varSeen)
+                    pre += ci->getSExtValue() * int64_t(size);
+            } else if (!varSeen) {
+                varSeen = true;
+                if (pre >= 0 && size)
+                    curArr = {uint64_t(pre), n ? uint64_t(pre) + size * n : ~uint64_t(0) / 2, size};
+            } else {
+                out.push_back(curArr);
+                curArr = {};
+                if (size)
+                    curArr = {0, n ? size * n : ~uint64_t(0) / 2, size};
+            }
+            t = el;
+        }
+        out.push_back(curArr);
+        return out;
     }
 };

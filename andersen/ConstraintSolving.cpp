@@ -23,6 +23,7 @@ bool EnableHCD = true;
 bool EnableLCD = true;
 
 static constexpr unsigned MaxFieldsPerObject = 256;
+static uint32_t _strideArr = ~0u;
 
 namespace {
 
@@ -30,6 +31,7 @@ struct ConstraintEdge {
   NodeIndex dst;
   int64_t offset = 0;
   unsigned stride = 0;
+  uint32_t arr = ~0u;
 };
 
 // This class represent the constraint graph
@@ -45,13 +47,13 @@ private:
   NodeSet storeEdges;
   NodeSet gepEdges;
 
-  static bool insertEdge(NodeSet &vec, NodeIndex dst, int64_t offset = 0, unsigned stride = 0) {
+  static bool insertEdge(NodeSet &vec, NodeIndex dst, int64_t offset = 0, unsigned stride = 0, uint32_t arr = ~0u) {
     auto it = llvm::find_if(vec, [&](const ConstraintEdge& e) {
-      return e.dst == dst && e.offset == offset && e.stride == stride;
+      return e.dst == dst && e.offset == offset && e.stride == stride && e.arr == arr;
     });
     if (it != vec.end())
       return false;
-    vec.push_back({dst, offset, stride});
+    vec.push_back({dst, offset, stride, arr});
     return true;
   }
 
@@ -99,8 +101,8 @@ private:
   bool insertStoreEdge(NodeIndex dst) { return insertEdge(storeEdges, dst); }
   bool removeStoreEdge(NodeIndex dst) { return removeEdge(storeEdges, dst); }
 
-  bool insertGepEdge(NodeIndex dst, int64_t offset, unsigned stride) {
-    return insertEdge(gepEdges, dst, offset, stride);
+  bool insertGepEdge(NodeIndex dst, int64_t offset, unsigned stride, uint32_t arr = ~0u) {
+    return insertEdge(gepEdges, dst, offset, stride, arr);
   }
 
   bool isEmpty() const {
@@ -118,7 +120,7 @@ private:
       insertStoreEdge(e.dst);
 
     for (auto e : other.gepEdges)
-      insertGepEdge(e.dst, e.offset, e.stride);
+      insertGepEdge(e.dst, e.offset, e.stride, e.arr);
   }
 
   ConstraintGraphNode(NodeIndex i) : idx(i) {
@@ -183,8 +185,8 @@ public:
     return getOrInsertNode(dst)->insertStoreEdge(src);
   }
 
-  bool insertGepEdge(NodeIndex src, NodeIndex dst, int64_t offset, unsigned stride) {
-    return getOrInsertNode(src)->insertGepEdge(dst, offset, stride);
+  bool insertGepEdge(NodeIndex src, NodeIndex dst, int64_t offset, unsigned stride, uint32_t arr = ~0u) {
+    return getOrInsertNode(src)->insertGepEdge(dst, offset, stride, arr);
   }
 
   void mergeNodes(NodeIndex dst, NodeIndex src) {
@@ -415,7 +417,7 @@ void buildConstraintGraph(ConstraintGraph &cGraph,
       break;
     }
     case AndersConstraint::GEP: {
-      cGraph.insertGepEdge(srcTgt, dstTgt, c.getOffset(), c.getStride());
+      cGraph.insertGepEdge(srcTgt, dstTgt, c.getOffset(), c.getStride(), c.getArr());
       break;
     }
     }
@@ -596,6 +598,17 @@ NodeIndex Andersen::fieldObjectAt(NodeIndex obj, int64_t offset, unsigned stride
     if (!arr && stride && off >= 0)
       arr = arrayMember(base, uint64_t(off));
 
+    if (!arr && stride && _strideArr != ~0u) {
+      const auto &g = _gepArrays[_strideArr];
+
+      unsigned int objStride = nodeFactory.getObjectStride(base);
+      uint64_t len = g[1] - g[0];
+      if (!objStride || len <= objStride) {
+        uint64_t elem = g[1] > -uint64_t(0) / 4 ? g[1] : from + g[1];
+        arr = std::array<uint64_t, 3>{from + g[0], elem, g[2]};
+      }
+    }
+
     if (arr) {
       uint64_t move = stride ? stride : uint64_t(-offset);
       smashArray(base, *arr, move);
@@ -700,7 +713,7 @@ void Andersen::flushNewConstraints() {
         from = dstTgt;
         break;
       case AndersConstraint::GEP:
-        s.constraintGraph.insertGepEdge(srcTgt, dstTgt, c.getOffset(), c.getStride());
+        s.constraintGraph.insertGepEdge(srcTgt, dstTgt, c.getOffset(), c.getStride(), c.getArr());
         break;
       }
 
@@ -931,7 +944,9 @@ void Andersen::solveConstraints() {
             } else {
               if (stepIllTyped(v, gep.dst))
                 continue;
+              _strideArr = gep.stride ? gep.arr : ~0u;
               tgts.push_back(fieldObjectAt(v, gep.offset, stride));
+              _strideArr = ~0u;
             }
 
             for (NodeIndex fieldObj : tgts) {

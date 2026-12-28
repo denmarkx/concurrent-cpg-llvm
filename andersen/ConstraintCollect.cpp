@@ -281,9 +281,12 @@ void Andersen::addConstantExprConstraints(const Constant *c) {
     switch (ce->getOpcode()) {
     case Instruction::GetElementPtr: {
       GEPOffset off = NodeMapUtil::getGEPOffset(cast<GEPOperator>(ce), *_layout);
+      auto op = llvm::cast<GEPOperator>(ce);
+      auto steps = NodeMapUtil::getGEPStepArrays(op, *_layout)[0];
+
       constraints.emplace_back(AndersConstraint::GEP, cIndex,
                                nodeFactory.getValueNodeFor(ce->getOperand(0)),
-                               off.offset, off.stride);
+                               off.offset, off.stride, off.stride ? getGEPArrayId(steps) : ~0u);
       break;
     }
     case Instruction::BitCast:
@@ -440,15 +443,21 @@ void Andersen::collectConstraintsForInstruction(const Instruction *inst) {
 
     // Byte offset and stride:
     auto steps = NodeMapUtil::getGEPSteps(gep, *_layout);
+    auto arrays = NodeMapUtil::getGEPStepArrays(gep, *_layout);
     if (steps.size() == 1) {
       GEPOffset off = NodeMapUtil::getGEPOffset(gep, *_layout);
+      uint32_t arr = off.stride ? getGEPArrayId(arrays[0]) : ~0u;
       constraints.emplace_back(AndersConstraint::GEP, dstIndex, srcIndex,
-                               off.offset, off.stride);
+                               off.offset, off.stride, arr);
     } else {
       NodeIndex from = srcIndex;
       for (size_t k=0; k < steps.size(); k++) {
         NodeIndex to = k + 1 == steps.size() ? dstIndex : nodeFactory.createValueNode();
-        constraints.emplace_back(AndersConstraint::GEP, to, from, steps[k].offset, steps[k].stride);
+        uint32_t arr = ~0u;
+        if (k < arrays.size() && steps[k].stride) {
+          arr = getGEPArrayId(arrays[k]);
+        }
+        constraints.emplace_back(AndersConstraint::GEP, to, from, steps[k].offset, steps[k].stride, arr);
         from = to;
       }
     }
@@ -1264,4 +1273,11 @@ NodeIndex Andersen::blobOf(const Value *v) {
     return n;
   }
   return n;
+}
+
+uint32_t Andersen::getGEPArrayId(const StepArray &a) {
+  if (!a.known())
+    return ~0u;
+  _gepArrays.push_back({a.start, a.end, a.elem});
+  return uint32_t(_gepArrays.size() - 1);
 }
