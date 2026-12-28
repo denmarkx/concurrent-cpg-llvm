@@ -9,6 +9,7 @@ set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
 set(CMAKE_EXTENSIONS OFF)
 set(CMAKE_CXX_COMPILER "clang++")
+set(CMAKE_BUILD_TYPE "Debug" CACHE STRING "Choose the type of build." FORCE)
 
 find_package(LLVM 21.1.8 REQUIRED CONFIG)
 find_package(yaml-cpp REQUIRED)
@@ -51,6 +52,7 @@ set(SOURCES
     graph/export/GraphExport.cxx
     graph/export/BoltSink.cxx
     graph/export/BoltTransport.cxx
+    andersen/HeapTypes.cxx
 )
 
 # TODO: check if theres an actual find for this
