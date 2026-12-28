@@ -280,8 +280,8 @@ inline std::vector<AtomicCandidate> findViolations(const ProgramAnalysis &p, con
         byObject[obj] = &idx;
 
     for (const Region &r : getRegions(p, acc, events)) {
-        const Access *first = nullptr;
-        const Access *second = nullptr;
+        const Access *first = at.lookup(r.first);
+        const Access *second = at.lookup(r.second);
 
         uint32_t obj = pta.locs[r.location].objectId;
         if (!shared.test(obj) || !byObject.count(obj))
