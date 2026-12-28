@@ -47,6 +47,18 @@ static bool rebuildsOwnAddr(const Value *idx, const Value *base) {
   return b && b->getOpcode() == Instruction::Sub && isAddressOf(b->getOperand(1), base);
 }
 
+static bool isAddr(const Value *v) {
+  v = v->stripPointerCasts();
+  while (auto *c = dyn_cast<CastInst>(v)) {
+    if (isa<PtrToIntInst>(c))
+      return true;
+    v = c->getOperand(0);
+  }
+
+  auto *ce = dyn_cast<ConstantExpr>(v);
+  return ce && ce->getOpcode() == Instruction::PtrToInt;
+}
+
 // CollectConstraints - This stage scans the program, adding a constraint to the
 // Constraints list for each instruction in the program that induces a
 // constraint, and setting up the initial points-to graph.
@@ -1160,9 +1172,48 @@ bool Andersen::intMayEscape(const Value *v, DenseSet<const Value *> &seen, bool 
   if (seen.size() > 256)
     return true;
 
+  bool trackBlobs = !(viaArith && _cell != AndersNodeFactory::InvalidIndex);
+
   for (const User *u : v->users()) {
     if (isa<ICmpInst>(u) || isa<IntToPtrInst>(u) || isa<SwitchInst>(u))
       continue;
+
+    if (trackBlobs && isCarrier(v->getType())) {
+      if (auto *st = dyn_cast<StoreInst>(u); st && st->getValueOperand() == v)
+        continue;
+
+      if (isa<ReturnInst>(u))
+        continue;
+
+      if (auto *cb = dyn_cast<CallBase>(u); cb && !cb->isInlineAsm()) {
+        const Function *f = cb->getCalledFunction();
+        bool tracked = true;
+
+        for (size_t i=0; i < cb->arg_size() && tracked; i++) {
+          if (cb->getArgOperand(i) == v) {
+            if (f && f->isIntrinsic())
+              tracked = f->getIntrinsicID() == Intrinsic::assume;
+            else if (f && !f->isDeclaration())
+              tracked = i < f->arg_size() && isCarrier(f->getArg(i)->getType());
+          }
+        }
+
+        auto potential = llvm::find_if(cb->operands(), [&](const Use &x) {
+          return x.get() == v;
+        });
+
+        if (cb->isCallee(&*potential))
+          tracked = false;
+
+        if (tracked)
+          continue;
+      }
+    }
+
+    if (auto *bo = dyn_cast<BinaryOperator>(u); bo && bo->getOpcode() == Instruction::Sub &&
+      isAddr(bo->getOperand(0)) && isAddr(bo->getOperand(1))) {
+      continue;
+    }
 
     if (isa<BinaryOperator>(u) || isa<CastInst>(u) || isa<PHINode>(u) || isa<SelectInst>(u) ||
         isa<FreezeInst>(u)) {
