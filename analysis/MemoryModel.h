@@ -120,7 +120,7 @@ public:
     bool mustHappenBeforeEvent(uint32_t eventA, uint32_t eventB) const;
 
     std::optional<HBState> searchHB(uint32_t threadA, uint32_t eventA, uint32_t threadB, uint32_t eventB, llvm::DenseMap<HBState, HBPredecessor>* preds) const;
-    llvm::SparseBitVector<> reachableFrom(uint32_t t, uint32_t s) const;
+    const llvm::SparseBitVector<>& reachableFrom(uint32_t t, uint32_t s) const;
 
     const std::vector<MemoryEvent> &getEvents() const { return _events; }
     const std::vector<MemoryEdge> &getEdges() const { return _edges; }
@@ -176,7 +176,7 @@ private:
     llvm::DenseSet<std::tuple<uint32_t, uint32_t, uint8_t, uint32_t, uint32_t>> _seenEdges;
     std::vector<MemoryEdge> _edges;
 
-    mutable llvm::DenseMap<std::pair<uint32_t, uint32_t>, llvm::SparseBitVector<>> _reachCache;
+    mutable std::map<std::pair<uint32_t, uint32_t>, llvm::SparseBitVector<>> _reachCache;
     mutable llvm::DenseMap<std::tuple<uint32_t, uint32_t, uint32_t, uint32_t>, bool> _hbCache;
 
 private:

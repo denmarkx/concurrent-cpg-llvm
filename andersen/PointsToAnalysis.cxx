@@ -152,3 +152,7 @@ std::string PointsToAnalysis::getObjectName(uint32_t objectId) const {
     }
     return obj.site->getName().str();
 }
+
+uint32_t PointsToAnalysis::contentsKey(uint32_t locId) const {
+    return _andersen->getNodeFactory().getMergeTarget(_nodeOfLoc[locId]);
+}

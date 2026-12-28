@@ -650,7 +650,7 @@ bool MemoryModel::dominatesInThread(uint32_t t, uint32_t f, uint32_t instrA, uin
     return any;
 }
 
-llvm::SparseBitVector<> MemoryModel::reachableFrom(uint32_t t, uint32_t s) const {
+const llvm::SparseBitVector<>& MemoryModel::reachableFrom(uint32_t t, uint32_t s) const {
     auto [it, fresh] = _reachCache.try_emplace({t, s});
     if (!fresh)
         return it->second;

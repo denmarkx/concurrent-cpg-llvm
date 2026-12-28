@@ -23,17 +23,16 @@ inline bool overlaps(const PointsToAnalysis &pta, const Access &a, const Access 
     if (obj.kind == ObjectKind::UNIVERSAL)
         return true;
 
-    for (uint32_t locA : a.locations) {
-        if (pta.locs[locA].objectId != objId)
-            continue;
+    llvm::SmallVector<uint64_t, 8> xs, ys;
+    for (const auto &[off, loc] : obj.fields) {
+        if (a.locations.test(loc))
+            xs.push_back(pta.locs[loc].offset);
+        if (b.locations.test(loc))
+            ys.push_back(pta.locs[loc].offset);
+    }
 
-        for (uint32_t locB : b.locations) {
-            if (pta.locs[locB].objectId != objId)
-                continue;
-
-            uint64_t x = pta.locs[locA].offset;
-            uint64_t y = pta.locs[locB].offset;
-
+    for (uint64_t x : xs) {
+        for (uint64_t y : ys) {
             if (x < y + b.size && y < x + a.size)
                 return true;
         }

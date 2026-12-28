@@ -108,7 +108,7 @@ std::vector<Finding> AnalysisRun::computeRaces() const {
         std::string pa = position(r.a);
         std::string pb = position(r.b);
         f.where = pa < pb ? pa + " <-> " + pb : pb + " <-> " + pa;
-        out.push_back(f);
+        out.push_back(std::move(f));
     }
 
     return out;
@@ -151,7 +151,7 @@ std::vector<Finding> AnalysisRun::computeAtomicity() const {
             }
         }
 
-        out.push_back(f);
+        out.push_back(std::move(f));
     }
     return out;
 }
@@ -193,7 +193,7 @@ std::vector<Finding> AnalysisRun::computeDeadlocks() const {
         f.where = std::to_string(c.edges.size()) + ": " + where;
 
         addCrossings(f);
-        out.push_back(f);
+        out.push_back(std::move(f));
     }
 
     // re-entrant locks 
@@ -213,7 +213,7 @@ std::vector<Finding> AnalysisRun::computeDeadlocks() const {
         f.where = "1: " + (held != ~0u ? position(held) + " -> " : "") + position(d.at);
 
         addCrossings(f);
-        out.push_back(f);
+        out.push_back(std::move(f));
     }
 
     return out;

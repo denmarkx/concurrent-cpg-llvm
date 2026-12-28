@@ -1,5 +1,3 @@
-// TODO: this should probably be a class
-
 #pragma once
 #include "analysis/Lockset.h"
 #include "analysis/MemoryModel.h"
@@ -272,22 +270,25 @@ inline std::vector<AtomicCandidate> findViolations(const ProgramAnalysis &p, con
     const Accesses &acc, const MemoryModel &mm, const std::vector<SyncEvent>& events, const MHParallel &mhp, const llvm::BitVector &shared) { 
 
     std::vector<AtomicCandidate> out;
+    llvm::DenseMap<uint32_t, const Access*> at;
+    llvm::DenseMap<uint32_t, const std::vector<uint32_t>*> byObject;
+
+    for (const Access &x : acc.all())
+        at[x.instr] = &x;
+
+    for (const auto &[obj, idx] : acc.getByObject())
+        byObject[obj] = &idx;
 
     for (const Region &r : getRegions(p, acc, events)) {
         const Access *first = nullptr;
         const Access *second = nullptr;
 
-        for (const Access &x : acc.all()) {
-            if (x.instr == r.first)
-                first = &x;
-            if (x.instr == r.second)
-                second = &x;
-        }
-
-        if (!shared.test(pta.locs[r.location].objectId))
+        uint32_t obj = pta.locs[r.location].objectId;
+        if (!shared.test(obj) || !byObject.count(obj))
             continue;
 
-        for (const Access &x : acc.all()) {
+        for (uint32_t k : *byObject[obj]) {
+            const Access &x = acc[k];
             if (!x.locations.test(r.location))
                 continue;
 

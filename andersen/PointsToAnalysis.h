@@ -55,6 +55,9 @@ public:
     uint32_t findLoc(uint32_t objectId, uint64_t offset) const;
     const llvm::Function *funcOfObj(uint32_t objectId) const;
     std::string getObjectName(uint32_t objectId) const;
+    const llvm::SparseBitVector<> &getHandleOf(const llvm::CallBase &cs) const;
+
+    uint32_t contentsKey(uint32_t locId) const;
 
 public:
     std::vector<PtsObj> objs;
@@ -65,8 +68,6 @@ public:
     std::vector<SpawnInfo> callbacks;
     llvm::SmallSetVector<const llvm::Function*, 8> escaped;
     std::vector<uint32_t> unknownCalls;
-
-    const llvm::SparseBitVector<> &getHandleOf(const llvm::CallBase &cs) const;
 
 private:
     ObjectKind kindOf(const llvm::Value *site, NodeIndex base) const;
@@ -79,6 +80,6 @@ private:
     std::unique_ptr<Andersen> _andersen;
     std::vector<uint32_t> _locOfNode;
     std::vector<NodeIndex> _nodeOfLoc;
-    mutable llvm::DenseMap<NodeIndex, llvm::SparseBitVector<>> _cache;
+    mutable std::unordered_map<NodeIndex, llvm::SparseBitVector<>> _cache;
     llvm::DenseMap<const llvm::CallBase*, llvm::SparseBitVector<>> _handles;
 };

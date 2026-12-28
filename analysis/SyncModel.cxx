@@ -24,9 +24,10 @@ static llvm::SparseBitVector<> resolveArg(const PointsToAnalysis &pta, const llv
         return p;
 
     llvm::SparseBitVector<> out;
+    llvm::DenseSet<uint32_t> done;
     for (uint32_t l : p) {
         uint32_t f = pta.findLoc(pta.locs[l].objectId, pta.locs[l].offset + *r.deref);
-        if (f != ~0u)
+        if (f != ~0u && done.insert(pta.contentsKey(f)).second)
             out |= pta.contentsOf(f);
     }
     return out;
