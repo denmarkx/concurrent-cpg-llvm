@@ -1,5 +1,6 @@
 #include "AnalysisRun.h"
 #include "analysis/AtomicCandidates.h"
+#include "analysis/HeapContextClone.h"
 #include "analysis/LockOrder.h"
 #include "analysis/Lockset.h"
 #include "analysis/MemoryModelRelations.h"
@@ -16,6 +17,7 @@
 AnalysisRun::AnalysisRun(llvm::Module &m) {
     _index = std::make_unique<OperationIndex>("profiles/posix");
     inlineAtomicHelpers(m, *_index);
+    HeapContext::cloneAllocatingFunctions(m, *_index);
 
     _p = std::make_unique<ProgramAnalysis>();
     _p->index(m);
