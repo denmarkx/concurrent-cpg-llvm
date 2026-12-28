@@ -19,12 +19,23 @@ struct LockState {
     }
 };
 
+struct LockParam {
+    unsigned int param;
+    uint64_t offset;
+
+    bool operator==(const LockParam &lp) const {
+        return param == lp.param && offset == lp.offset;
+    }
+};
+
 struct TwoState {
     LockState must;
     LockState may;
 };
 
 struct LockSummary {
+    llvm::SmallVector<LockParam, 2> paramAcquire;
+    llvm::SmallVector<LockParam, 2> paramRelease;
     llvm::SparseBitVector<> released;
     llvm::SparseBitVector<> mayRelease;
     llvm::SparseBitVector<> mayAcquire;
@@ -75,6 +86,9 @@ private:
     void edgeTransfer(uint32_t instrId, unsigned int succIdx, LockState &must, LockState &may);
     void stateTransfer(uint32_t instrId, LockState& must, LockState &may) const;
     bool converge(TwoState &states, const LockState &must, const LockState &may);
+
+    std::optional<LockParam> getEventParam(const SyncEvent &e) const;
+    llvm::SparseBitVector<> atCallSite(const llvm::CallBase &cs, const LockParam &p) const;    
     LockSummary summarize(uint32_t funcId);
 
 private:

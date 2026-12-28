@@ -15,6 +15,7 @@
 #include "llvm/IR/PatternMatch.h"
 #include "llvm/IR/Use.h"
 #include <deque>
+#include <optional>
 
 void Accesses::add(Access access, const PointsToAnalysis &pta) {
     uint32_t k = _accesses.size();
@@ -205,6 +206,22 @@ void Lockset::stateTransfer(uint32_t instrId, LockState& must, LockState &may) c
                 mt.s |= sumForF.heldAtExit;
                 my.s.intersectWithComplement(sumForF.released);
                 my.s |= sumForF.mayHeldAtExit ? *sumForF.mayHeldAtExit : sumForF.mayAcquire;
+
+                auto *cs = llvm::cast<llvm::CallBase>(_p.getInstructions()[instrId]);
+                for (const LockParam &q : sumForF.paramRelease) {
+                    llvm::SparseBitVector<> locs = atCallSite(*cs, q);
+                    for (uint32_t l : locs) {
+                        mt.s.reset(l);
+                        mt.s.reset(l | sharedBit);
+                    }
+
+                    for (uint32_t l : locs)
+                        my.s.reset(l);
+                }
+
+                for (const LockParam &q : sumForF.paramAcquire)
+                    my.s |= atCallSite(*cs, q);
+
             } else if (!_s.lookup(*f) && !_s.isPure(*f)) {
                 // handles non-described externals
                 auto *cb = llvm::cast<llvm::CallBase>(_p.getInstructions()[instrId]);
@@ -235,8 +252,23 @@ void Lockset::collect(uint32_t funcId, LockSummary &s, llvm::SparseBitVector<> &
         for (const SyncEvent &e : getEventsAt(_events, i)) {
             if (e.op && e.op->event == Event::COND_WAIT)
                 continue;
+
+            bool isLockOp = e.kind == SyncKind::LOCK ||
+                e.kind == SyncKind::UNLOCK ||
+                e.kind == SyncKind::TRYLOCK ||
+                e.kind == SyncKind::RDLOCK;
+
+            if (auto p = getEventParam(e); p && isLockOp) {
+                auto &list = e.kind == SyncKind::UNLOCK ? s.paramRelease : s.paramAcquire;
+
+                if (!llvm::is_contained(list, *p))
+                    list.push_back(*p);
+                continue;
+            }
+
             if (e.kind == SyncKind::LOCK || e.kind == SyncKind::TRYLOCK || e.kind == SyncKind::RDLOCK)
                 s.mayAcquire |= e.locations;
+
             if (e.kind == SyncKind::UNLOCK) {
                 llvm::SparseBitVector<> withSharedLocs;
                 for (uint32_t l : e.locations) {
@@ -259,6 +291,38 @@ void Lockset::collect(uint32_t funcId, LockSummary &s, llvm::SparseBitVector<> &
 
         for (uint32_t l : c.mayRelease) 
             s.mayRelease.set(l);
+
+        // the callee's parameter locks
+        if (auto *cs = llvm::dyn_cast<llvm::CallBase>(_p.getInstructions()[e.site])) {
+            for (int release = 0; release < 2; release++) {
+                for (const LockParam &q : release ? c.paramRelease : c.paramAcquire) {
+                    if (q.param >= cs->arg_size())
+                        continue;
+
+                    const llvm::Value *v = cs->getArgOperand(q.param);
+                    const llvm::DataLayout &dl = cs->getModule()->getDataLayout();
+                    llvm::APInt off(dl.getIndexTypeSizeInBits(v->getType()), 0);
+                    auto *a = llvm::dyn_cast<llvm::Argument>(v->stripAndAccumulateConstantOffsets(dl, off, true));
+                    auto &list = release ? s.paramRelease : s.paramAcquire;
+
+                    if (a && !off.isNegative() && a->getParent() == _p.getFunctions()[funcId].f) {
+                        LockParam up{a->getArgNo(), off.getZExtValue() + q.offset};
+                        if (!llvm::is_contained(list, up))
+                            list.push_back(up);
+                    } else {
+                        llvm::SparseBitVector<> locs = atCallSite(*cs, q);
+                        if (release) {
+                            for (uint32_t l : locs) {
+                                s.mayRelease.set(l);
+                                s.mayRelease.set(l | sharedBit);
+                            }
+                        } else {
+                            s.mayAcquire |= locs;
+                        }
+                    }
+                }
+            }
+        }
 
         for (uint32_t l : c.released)
             strongUnlocks.set(l);
@@ -503,4 +567,52 @@ const llvm::SparseBitVector<> &Lockset::getMustAt(uint32_t instrId) const {
 const llvm::SparseBitVector<> &Lockset::getMayAt(uint32_t instrId) const {
     auto it = _stateBeforeInstr.find(instrId);
     return it == _stateBeforeInstr.end() ? kNoLocks : it->second.may.s;
+}
+
+std::optional<LockParam> Lockset::getEventParam(const SyncEvent &e) const {
+    if (!e.op)
+        return std::nullopt;
+
+    const std::optional<ArgRef> &m = e.op->event == Event::COND_WAIT ? (*e.op)[Role::MUTEX] : (*e.op)[Role::OBJECT];
+    auto *cb = llvm::dyn_cast<llvm::CallBase>(_p.getInstructions()[e.instr]);
+    if (!m || !cb || m->deref || m->index >= cb->arg_size())
+        return std::nullopt;
+
+    const llvm::Value *v = cb->getArgOperand(m->index);
+    const llvm::DataLayout &dl = cb->getModule()->getDataLayout();
+    llvm::APInt off(dl.getIndexTypeSizeInBits(v->getType()), 0);
+    auto *a = llvm::dyn_cast<llvm::Argument>(v->stripAndAccumulateConstantOffsets(dl, off, true));
+
+    if (!a || off.isNegative())
+        return std::nullopt;
+    uint32_t f = _p.getFuncId(a->getParent());
+
+    for (const Thread &t : _tr.getAllThreads())
+        if (llvm::is_contained(t.entries, f))
+            return std::nullopt;
+
+    if (_tr.getCallGraph().edgesInto(f).empty() ||
+        llvm::any_of(_tr.getCallGraph().edgesInto(f), [](const CallEdge &c) {
+            return c.viaPrimitive;
+        }))
+        return std::nullopt;
+
+    return LockParam{a->getArgNo(), off.getZExtValue()};
+}
+
+llvm::SparseBitVector<> Lockset::atCallSite(const llvm::CallBase &cs, const LockParam &p) const {
+    llvm::SparseBitVector<> out;
+    if (p.param >= cs.arg_size())
+        return out;
+
+    for (uint32_t l : _pta.ptsOf(cs.getArgOperand(p.param))) {
+        const PtsObj &o = _pta.objs[_pta.locs[l].objectId];
+        uint32_t m = p.offset ? _pta.findLoc(_pta.locs[l].objectId, _pta.locs[l].offset + p.offset) : l;
+
+        if (m != ~0u)
+            out.set(m);
+        else if (o.collapsed || o.kind == ObjectKind::UNIVERSAL)
+            out.set(l);
+    }
+    return out;
 }
