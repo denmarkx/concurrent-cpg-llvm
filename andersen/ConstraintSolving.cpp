@@ -9,6 +9,7 @@
 #include "llvm/ADT/DenseSet.h"
 #include "llvm/ADT/STLFunctionalExtras.h"
 #include "llvm/IR/GlobalValue.h"
+#include "llvm/IR/GlobalVariable.h"
 #include "llvm/IR/Instructions.h"
 #include "llvm/IR/Module.h"
 
@@ -875,6 +876,8 @@ void Andersen::solveConstraints() {
               mergeSelf = true;
               continue;
             }
+            if (isReadOnlyObject(vRep))
+              continue;
             collapseNodes(nodeFactory.getMergeTarget(ctRep), vRep);
           }
           ctRep = nodeFactory.getMergeTarget(ctRep);
@@ -937,19 +940,13 @@ void Andersen::solveConstraints() {
             NodeIndex gepDst = nodeFactory.getMergeTarget(gep.dst);
             AndersPtsSet &dstPts = ptsGraph[gepDst];
 
-            // a variable idx could potentially into constant memory..
-            // the sound solution here is to point to each of the fields..
             llvm::SmallVector<NodeIndex, 8> tgts;
-            if (stride != 0 && isReadOnlyObject(v)) {
-              NodeIndex base = nodeFactory.getRawFieldBase(v);
-              tgts.push_back(base);
 
-              for (uint64_t k : nodeFactory.getFieldOffsets(base))
-                tgts.push_back(fieldObjectAt(base, int64_t(k), 0));
-            } else if (isReadOnlyObject(v)) {
+            if (stride == 0 && isReadOnlyObject(v)) {
               tgts.push_back(fieldObjectAt(nodeFactory.getRawFieldBase(v),
                 int64_t(nodeFactory.getFieldOffset(v)) + gep.offset, 0));
             } else {
+              // a variable step over read-only mem folds its own fields
               if (stepIllTyped(v, gep.dst))
                 continue;
               _strideArr = gep.stride ? gep.arr : ~0u;
@@ -1041,8 +1038,12 @@ void Andersen::solveConstraints() {
 bool Andersen::isReadOnlyObject(NodeIndex obj) const {
   if (obj == nodeFactory.getUniversalObjNode() || obj == nodeFactory.getNullObjectNode())
     return false;
-  const GlobalVariable *gv = dyn_cast_or_null<GlobalVariable>(
-    nodeFactory.getValueForNode(nodeFactory.getRawFieldBase(obj)));
+
+  const Value *site = nodeFactory.getValueForNode(nodeFactory.getRawFieldBase(obj));
+  if (site && isa<Function>(site))
+    return true;
+
+  const GlobalVariable *gv = dyn_cast_or_null<GlobalVariable>(site);
   return gv && gv->isConstant();
 }
 
