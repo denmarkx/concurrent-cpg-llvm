@@ -451,8 +451,14 @@ void LockOrder::expand(const SyncEvent &e, uint32_t f, ParamRef lock, llvm::Arra
         bool strong = acquired.count() == 1 &&
             _pta.objs[_pta.locs[acquired.find_first()].objectId].singleton;
 
+        llvm::SparseBitVector<> released;
+        if (e.step == 2) {
+            released = acquired;
+            must.intersectWithComplement(released);
+        }
+
         for (uint32_t t : _tr.getThreadsExecuting(c.site))
-            addEdges(e, t, may, must, mustAll, {}, acquired, strong, c.site);
+            addEdges(e, t, may, must, mustAll, released, acquired, strong, c.site);
     }
 }
 

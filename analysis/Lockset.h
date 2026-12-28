@@ -8,6 +8,7 @@
 #include "llvm/ADT/MapVector.h"
 #include "llvm/ADT/SparseBitVector.h"
 #include <cstdint>
+#include <optional>
 
 struct LockState {
     bool valid = false;
@@ -28,7 +29,7 @@ struct LockSummary {
     llvm::SparseBitVector<> mayRelease;
     llvm::SparseBitVector<> mayAcquire;
     llvm::SparseBitVector<> heldAtExit;
-    bool removeAll = false;
+    std::optional<llvm::SparseBitVector<>> mayHeldAtExit;
 };
 
 // TODO: move ts out of here

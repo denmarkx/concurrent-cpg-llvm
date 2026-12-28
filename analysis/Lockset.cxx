@@ -6,6 +6,7 @@
 #include "program/ProgramAnalysis.h"
 #include "llvm/ADT/DenseSet.h"
 #include "llvm/ADT/SparseBitVector.h"
+#include "llvm/CodeGen/MachineInstr.h"
 #include "llvm/IR/CFG.h"
 #include "llvm/IR/DataLayout.h"
 #include "llvm/IR/InstrTypes.h"
@@ -69,9 +70,38 @@ void Lockset::run() {
         for (uint32_t f : scc)
             collect(f, s, unused);
 
-        s.removeAll = true;
+        s.released = unused;
         for (uint32_t f : scc)
             _summaries[f] = s;
+
+        // least fp over a component's members..which should be what it may still hold when it returns
+        llvm::SparseBitVector<> exitMay;
+        bool stable = false;
+
+        for (size_t i=0; i < 16 && !stable; i++) {
+            for (uint32_t f : scc)
+                _summaries[f].mayHeldAtExit = exitMay;
+            llvm::SparseBitVector<> next;
+
+            for (uint32_t f : scc) {
+                analyze(f, LockState::empty(), LockState{true, {}});
+                for (uint32_t r : _p.getReturns(f)) {
+                    if (auto st = _stateBeforeInstr.find(r); st != _stateBeforeInstr.end())
+                    next |= st->second.may.s;
+                }
+            }
+
+            next &= s.mayAcquire;
+            stable = next == exitMay;
+            exitMay = std::move(next);
+        }
+
+        for (uint32_t f : scc) {
+            if (stable)
+                _summaries[f].mayHeldAtExit = exitMay;
+            else
+                _summaries[f].mayHeldAtExit.reset();
+        }
     }
 
     // top down first
@@ -84,10 +114,33 @@ void Lockset::run() {
         // calls inside a recursive component are not really met into the entry states.
         // every member starts with no lock held and every lock the component may tae.
         if (cg.isRecursive(scc[0])) {
-            for (uint32_t f : scc) {
-                _entryState[f].must = LockState::empty();
-                _entryState[f].may.valid = true;
-                _entryState[f].may.s |= _summaries[f].mayAcquire;
+            bool stable = false;
+            for (size_t i=0; i < 16; i++) {
+                stable = true;
+
+                for (uint32_t f : scc) {
+                    if (_entryState[f].must.valid)
+                        analyze(f, _entryState[f].must, _entryState[f].may);
+                }
+
+                for (uint32_t f : scc) {
+                    for (const CallEdge &e : cg.edgesFrom(f)) {
+                        if (e.viaPrimitive || !llvm::is_contained(scc, e.callee))
+                            continue;
+
+                        auto st = _stateBeforeInstr.find(e.site);
+                        if (st != _stateBeforeInstr.end() && converge(_entryState[e.callee], st->second.must, st->second.may))
+                            stable = false;
+                    }
+                }
+            }
+
+            if (!stable) {
+                for (uint32_t f : scc) {
+                    _entryState[f].must = LockState::empty();
+                    _entryState[f].may.valid = true;
+                    _entryState[f].may.s |= _summaries[f].mayAcquire;
+                }
             }
         }
 
@@ -126,8 +179,8 @@ void Lockset::stateTransfer(uint32_t instrId, LockState& must, LockState &may) c
             for (uint32_t l : e.locations)
                 withShared.set(l | 1u << 31);
             must.s.intersectWithComplement(withShared);
-            if (e.strong)
-                may.s.reset(e.lockLocation);
+            for (uint32_t l : e.locations)
+                may.s.reset(l);
         } else if (e.kind == SyncKind::RDLOCK) {
             if (e.strong)
                 must.s.set(e.lockLocation | 1u << 31);
@@ -148,13 +201,10 @@ void Lockset::stateTransfer(uint32_t instrId, LockState& must, LockState &may) c
             if (!f->isDeclaration()) {
                 // good to apply the summ
                 const LockSummary &sumForF = _summaries[_p.getFuncId(f)];
-                if (sumForF.removeAll)
-                    mt.s.clear();
-                else
-                    mt.s.intersectWithComplement(sumForF.mayRelease);
+                mt.s.intersectWithComplement(sumForF.mayRelease);
                 mt.s |= sumForF.heldAtExit;
                 my.s.intersectWithComplement(sumForF.released);
-                my.s |= sumForF.mayAcquire;
+                my.s |= sumForF.mayHeldAtExit ? *sumForF.mayHeldAtExit : sumForF.mayAcquire;
             } else if (!_s.lookup(*f) && !_s.isPure(*f)) {
                 // handles non-described externals
                 auto *cb = llvm::cast<llvm::CallBase>(_p.getInstructions()[instrId]);
@@ -183,16 +233,19 @@ void Lockset::stateTransfer(uint32_t instrId, LockState& must, LockState &may) c
 void Lockset::collect(uint32_t funcId, LockSummary &s, llvm::SparseBitVector<> &strongUnlocks) const {
     for (uint32_t i = _p.getFunctions()[funcId].startInstr; i < _p.getFunctions()[funcId].endInstr; i++) {
         for (const SyncEvent &e : getEventsAt(_events, i)) {
+            if (e.op && e.op->event == Event::COND_WAIT)
+                continue;
             if (e.kind == SyncKind::LOCK || e.kind == SyncKind::TRYLOCK || e.kind == SyncKind::RDLOCK)
                 s.mayAcquire |= e.locations;
             if (e.kind == SyncKind::UNLOCK) {
-                llvm::SparseBitVector<> withSharedLocs = e.locations;
-                for (uint32_t l : e.locations)
+                llvm::SparseBitVector<> withSharedLocs;
+                for (uint32_t l : e.locations) {
+                    withSharedLocs.set(l);
                     withSharedLocs.set(l | 1u << 31);
-                s.mayRelease |= withSharedLocs;
+                    strongUnlocks.set(l);
+                }
 
-                if (e.strong)
-                    strongUnlocks.set(e.lockLocation);
+                s.mayRelease |= withSharedLocs;
             }
         }
     }
@@ -203,9 +256,12 @@ void Lockset::collect(uint32_t funcId, LockSummary &s, llvm::SparseBitVector<> &
 
         const LockSummary &c = _summaries[e.callee];
         s.mayAcquire |= c.mayAcquire;
-        s.mayRelease |= c.mayRelease;
-        strongUnlocks |= c.released;
-        s.removeAll |= c.removeAll;
+
+        for (uint32_t l : c.mayRelease) 
+            s.mayRelease.set(l);
+
+        for (uint32_t l : c.released)
+            strongUnlocks.set(l);
     }
 }
 
@@ -282,6 +338,16 @@ LockSummary Lockset::summarize(uint32_t funcId) {
 
     s.released = strongUnlocks;
     s.released.intersectWithComplement(mayAtExit);
+
+    analyze(funcId, LockState::empty(), LockState{true, {}});
+
+    llvm::SparseBitVector<> takenAtExit;
+    for (uint32_t r : _p.getReturns(funcId)) {
+        if (auto st = _stateBeforeInstr.find(r); st != _stateBeforeInstr.end())
+        takenAtExit |= st->second.may.s;
+    }
+    s.mayHeldAtExit = s.mayAcquire & takenAtExit;
+
     return s;
 }
 
