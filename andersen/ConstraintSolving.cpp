@@ -752,6 +752,14 @@ void Andersen::bindEscapedFunction(const Function *f) {
   if (retIndex != AndersNodeFactory::InvalidIndex)
     addConstraint(AndersConstraint::COPY, univIndex, retIndex);
 
+  for (const Argument &arg : f->args()) {
+    if (isCarrier(arg.getType()))
+      constraints.emplace_back(AndersConstraint::COPY, blobOf(&arg), univIndex);
+  }
+
+  if (isCarrier(f->getReturnType()))
+    constraints.emplace_back(AndersConstraint::COPY, univIndex, retBlobOf(f));
+
   NodeIndex vaIndex = nodeFactory.getVarargNodeFor(f);
   if (vaIndex != AndersNodeFactory::InvalidIndex)
     constraints.emplace_back(AndersConstraint::COPY, vaIndex, univIndex);

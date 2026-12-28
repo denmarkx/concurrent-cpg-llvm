@@ -109,6 +109,8 @@ private:
 
   std::unique_ptr<HeapTypes> _heapTypes;
 
+  NodeIndex _cell = AndersNodeFactory::InvalidIndex;
+
   // Two main phases
   void collectConstraints(const llvm::Module &);
   void solveConstraints();
@@ -172,7 +174,7 @@ private:
   };
 
   void intOrigin(const llvm::Value *v, IntOrigin &out, llvm::DenseSet<const llvm::Value*> &seen) const;
-  bool intMayEscape(const llvm::Value *v, llvm::DenseSet<const llvm::Value*> &seen) const;
+  bool intMayEscape(const llvm::Value *v, llvm::DenseSet<const llvm::Value*> &seen, bool viaArith=false) const;
 
   NodeIndex blobOf(const llvm::Value *v);
   NodeIndex retBlobOf(const llvm::Function *f);
@@ -198,6 +200,8 @@ public:
   Andersen(const llvm::Module &, bool solveConstraints=true);
   Andersen(const llvm::Module &, const OperationIndex *primitives, bool solveConstraints = true);
   bool runOnModule(const llvm::Module &M, bool solveConstraints=true);
+
+  static constexpr const char *CellName = "__ccpg_cell";
 
   struct SpawnSite {
     const llvm::CallBase *cs;

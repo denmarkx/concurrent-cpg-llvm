@@ -2,6 +2,8 @@
 #include "andersen/Andersen.h"
 #include "andersen/NodeFactory.h"
 #include "llvm/ADT/SparseBitVector.h"
+#include "llvm/IR/Constants.h"
+#include "llvm/IR/DerivedTypes.h"
 #include "llvm/IR/GlobalValue.h"
 #include "llvm/IR/GlobalVariable.h"
 #include "llvm/IR/InstrTypes.h"
@@ -21,6 +23,15 @@ static bool checkMerge(const llvm::Value *site, unsigned int stride) {
 }
 
 void PointsToAnalysis::run() {
+    {
+        auto &m = const_cast<llvm::Module&>(*_program.m);
+        if (!m.getNamedGlobal(Andersen::CellName)) {
+            auto *ptr = llvm::PointerType::getUnqual(m.getContext());
+            new llvm::GlobalVariable(m, ptr, false, llvm::GlobalValue::InternalLinkage,
+                llvm::ConstantPointerNull::get(ptr), Andersen::CellName);
+        }
+    }
+
     _andersen = std::make_unique<Andersen>(*_program.m, &_opIndex, true);
 
     const AndersNodeFactory &factory = _andersen->getNodeFactory();

@@ -16,6 +16,37 @@
 
 using namespace llvm;
 
+/*
+ * a - addr(base), where addr(base) comes from ptrtoint or a call to some func returning one of its arg's addr
+*/
+static bool isAddressOf(const Value *v, const Value *base, unsigned depth = 0) {
+  v = v->stripPointerCasts();
+  base = base->stripPointerCasts();
+  if (auto *c = dyn_cast<CastInst>(v); c && c->getOpcode() != Instruction::PtrToInt && c->getType()->isIntegerTy())
+    return isAddressOf(c->getOperand(0), base, depth);
+  if (auto *pi = dyn_cast<PtrToIntOperator>(v))
+    return pi->getPointerOperand()->stripPointerCasts() == base;
+  if (auto *cb = dyn_cast<CallBase>(v); cb && depth < 2) {
+    const Function *f = cb->getCalledFunction();
+    if (!f || f->isDeclaration() || f->size() > 2)
+      return false;
+    for (const BasicBlock &bb : *f)
+      if (auto *r = dyn_cast<ReturnInst>(bb.getTerminator()); r && r->getReturnValue())
+        for (unsigned k = 0; k < cb->arg_size() && k < f->arg_size(); k++)
+          if (cb->getArgOperand(k)->stripPointerCasts() == base && isAddressOf(r->getReturnValue(), f->getArg(k), depth + 1))
+            return true;
+  }
+  return false;
+}
+
+static bool rebuildsOwnAddr(const Value *idx, const Value *base) {
+  idx = idx->stripPointerCasts();
+  while (auto *c = dyn_cast<CastInst>(idx))
+    idx = c->getOperand(0);
+  auto *b = dyn_cast<BinaryOperator>(idx);
+  return b && b->getOpcode() == Instruction::Sub && isAddressOf(b->getOperand(1), base);
+}
+
 // CollectConstraints - This stage scans the program, adding a constraint to the
 // Constraints list for each instruction in the program that induces a
 // constraint, and setting up the initial points-to graph.
@@ -144,6 +175,9 @@ void Andersen::collectConstraintsForGlobals(const Module &M) {
     NodeIndex gObj = nodeFactory.createObjectNode(&globalVal);
     constraints.emplace_back(AndersConstraint::ADDR_OF, gVal, gObj);
   }
+
+  if (const GlobalVariable *g = M.getNamedGlobal(CellName))
+    _cell = nodeFactory.getValueNodeFor(g);
 
   // Functions and function pointers are also considered global
   for (auto const &f : M) {
@@ -294,6 +328,11 @@ void Andersen::addConstantExprConstraints(const Constant *c) {
       constraints.emplace_back(AndersConstraint::COPY, cIndex,
                                nodeFactory.getValueNodeFor(ce->getOperand(0)));
       break;
+    case Instruction::IntToPtr:
+      if (isa<ConstantInt>(ce->getOperand(0)))
+        break;
+      constraints.emplace_back(AndersConstraint::COPY, cIndex, nodeFactory.getUniversalPtrNode());
+      break;
     default:
       constraints.emplace_back(AndersConstraint::COPY, cIndex,
                                nodeFactory.getUniversalPtrNode());
@@ -441,6 +480,11 @@ void Andersen::collectConstraintsForInstruction(const Instruction *inst) {
     assert(srcIndex != AndersNodeFactory::InvalidIndex &&
            dstIndex != AndersNodeFactory::InvalidIndex && "Failed to find gep nodes");
 
+    if (gep->getNumIndices() == 1 && rebuildsOwnAddr(gep->idx_begin()->get(), gep->getPointerOperand())) {
+      constraints.emplace_back(AndersConstraint::COPY, dstIndex, srcIndex);
+      break;
+    }
+
     // Byte offset and stride:
     auto steps = NodeMapUtil::getGEPSteps(gep, *_layout);
     auto arrays = NodeMapUtil::getGEPStepArrays(gep, *_layout);
@@ -543,6 +587,8 @@ void Andersen::collectConstraintsForInstruction(const Instruction *inst) {
     // Int possibly came through mem
     if (isCarrier(op->getType())) {
       constraints.emplace_back(AndersConstraint::COPY, dstIndex, blobOf(op));
+      if (_cell != AndersNodeFactory::InvalidIndex)
+        constraints.emplace_back(AndersConstraint::LOAD, dstIndex, _cell);
       break;
     }
 
@@ -562,6 +608,10 @@ void Andersen::collectConstraintsForInstruction(const Instruction *inst) {
     NodeIndex srcIndex = nodeFactory.getValueNodeFor(inst->getOperand(0));
     assert(srcIndex != AndersNodeFactory::InvalidIndex &&
            "Failed to find ptrtoint src node");
+    if (_cell != AndersNodeFactory::InvalidIndex)
+      constraints.emplace_back(AndersConstraint::STORE, _cell, srcIndex);
+    else
+      constraints.emplace_back(AndersConstraint::COPY, nodeFactory.getUniversalPtrNode(), srcIndex);
     constraints.emplace_back(AndersConstraint::COPY,
                              nodeFactory.getUniversalPtrNode(), srcIndex);
     break;
@@ -1103,7 +1153,7 @@ void Andersen::intOrigin(const Value *v, IntOrigin &out, DenseSet<const Value *>
 /*
  * Determines whether an int made by ptrtoint can reach some place not followed by origin flow
 */
-bool Andersen::intMayEscape(const Value *v, DenseSet<const Value *> &seen) const {
+bool Andersen::intMayEscape(const Value *v, DenseSet<const Value *> &seen, bool viaArith) const {
   if (!seen.insert(v).second)
     return false;
 
@@ -1116,7 +1166,7 @@ bool Andersen::intMayEscape(const Value *v, DenseSet<const Value *> &seen) const
 
     if (isa<BinaryOperator>(u) || isa<CastInst>(u) || isa<PHINode>(u) || isa<SelectInst>(u) ||
         isa<FreezeInst>(u)) {
-      if (intMayEscape(u, seen))
+      if (intMayEscape(u, seen, viaArith || isa<BinaryOperator>(u)))
         return true;
       continue;
     }
@@ -1129,7 +1179,7 @@ bool Andersen::intMayEscape(const Value *v, DenseSet<const Value *> &seen) const
         bool esc = false;
         for (unsigned i = 0; i < cb->arg_size() && !esc; i++)
           if (cb->getArgOperand(i) == v)
-            esc = i >= f->arg_size() || intMayEscape(f->getArg(i), seen);
+            esc = i >= f->arg_size() || intMayEscape(f->getArg(i), seen, viaArith);
         if (esc)
           return true;
         continue;
@@ -1265,6 +1315,8 @@ NodeIndex Andersen::blobOf(const Value *v) {
     from(ev->getAggregateOperand());
     return n;
   }
+  if (isa<BinaryOperator>(v) && _cell != AndersNodeFactory::InvalidIndex)
+    return n;
   if (isa<BinaryOperator>(v) || isa<CastInst>(v) || isa<FreezeInst>(v) || isa<PHINode>(v) ||
       isa<SelectInst>(v) || isa<InsertValueInst>(v) || isa<ExtractElementInst>(v) ||
       isa<InsertElementInst>(v) || isa<ShuffleVectorInst>(v)) {
