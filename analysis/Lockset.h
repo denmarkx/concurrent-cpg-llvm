@@ -67,6 +67,8 @@ public:
     const llvm::MapVector<uint32_t, std::vector<uint32_t>> &getByObject() const;
     llvm::ArrayRef<Access> all() const;
     const Access &operator[](uint32_t k) const;
+    const size_t size() const { return _accesses.size(); }
+    Access& at(size_t i) { return _accesses.at(i); }
 
 private:
     std::vector<Access> _accesses;
@@ -92,6 +94,7 @@ private:
     void edgeTransfer(uint32_t instrId, unsigned int succIdx, LockState &must, LockState &may);
     void stateTransfer(uint32_t instrId, LockState& must, LockState &may) const;
     bool converge(TwoState &states, const LockState &must, const LockState &may);
+    void topDownAnalysis(const std::vector<uint32_t> &entries);
 
     std::optional<LockParam> getEventParam(const SyncEvent &e) const;
     llvm::SparseBitVector<> atCallSite(const llvm::CallBase &cs, const LockParam &p) const;    

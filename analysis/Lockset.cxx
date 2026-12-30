@@ -105,11 +105,70 @@ void Lockset::run() {
         }
     }
 
-    // top down first
-    for (const Thread &t : _tr.getAllThreads()) {
-        for (uint32_t entry : t.entries)
-            converge(_entryState[entry], LockState::empty(), LockState::empty());
+    // Figure out what each thread holds at each access:
+    const auto &threads = _tr.getAllThreads();
+    if (threads.size() > 1) {
+        for (const Thread &t : threads) {
+            for (TwoState &e : _entryState)
+                e = TwoState{};
+
+            _stateBeforeInstr.clear();
+            topDownAnalysis(t.entries);
+
+            for (const auto &[instrId, st] : _stateBeforeInstr) {
+                const llvm::Instruction *instr = _p.getInstructions()[instrId];
+                if (!st.must.valid || !(
+                    llvm::isa<llvm::LoadInst>(instr) ||
+                    llvm::isa<llvm::StoreInst>(instr) ||
+                    llvm::isa<llvm::CallBase>(instr) ||
+                    llvm::isa<llvm::AtomicCmpXchgInst>(instr) ||
+                    llvm::isa<llvm::AtomicRMWInst>(instr)
+                    ))
+                    continue;
+
+                _mustByThread[instrId].push_back({t.id, st.must.s});
+            }
+        }
+
+        for (TwoState &e : _entryState)
+            e = TwoState{};
+        _stateBeforeInstr.clear();
     }
+
+    // then before building accs, we do td again
+    std::vector<uint32_t> all;
+    for (const Thread &t : threads)
+        all.insert(all.end(), t.entries.begin(), t.entries.end());
+    topDownAnalysis(all);
+
+    buildAccesses();
+
+    // finally, after we have accesses done, we just need to do assignments
+    if (!_mustByThread.empty()) {
+        for (size_t i=0; i < _acc.size(); i++) {
+            Access &a = _acc.at(i);
+            auto it = _mustByThread.find(a.instr);
+            auto st = _stateBeforeInstr.find(a.instr);
+            if (it == _mustByThread.end() || st == _stateBeforeInstr.end())
+                continue;
+
+            llvm::SparseBitVector<> extra = a.heldBefore;
+            extra.intersectWithComplement(st->second.must.s);
+            for (const auto &[t, m] : it->second) {
+                llvm::SparseBitVector<> final = m;
+                final |= extra;
+                a.heldByThread.push_back({t, std::move(final)});
+            }
+        }
+    }
+}
+
+void Lockset::topDownAnalysis(const std::vector<uint32_t> &entries) {
+    const CallGraph &cg = _tr.getCallGraph();
+    auto sccs = cg.sccsCallersFirst();
+
+    for (uint32_t entry : entries)
+        converge(_entryState[entry], LockState::empty(), LockState::empty());
 
     for (const std::vector<uint32_t> &scc : sccs) {
         // calls inside a recursive component are not really met into the entry states.
@@ -143,26 +202,24 @@ void Lockset::run() {
                     _entryState[f].may.s |= _summaries[f].mayAcquire;
                 }
             }
-        }
 
-        for (uint32_t f : scc) {
-            if (!_entryState[f].must.valid)
-                continue;
-            analyze(f, _entryState[f].must, _entryState[f].may);
-
-            // converge if cs is reachable:
-            for (const CallEdge &e : cg.edgesFrom(f)) {
-                if (e.viaPrimitive)
+            for (uint32_t f : scc) {
+                if (!_entryState[f].must.valid)
                     continue;
+                analyze(f, _entryState[f].must, _entryState[f].may);
 
-                auto st = _stateBeforeInstr.find(e.site);
-                if (st != _stateBeforeInstr.end())
-                    converge(_entryState[e.callee], st->second.must, st->second.may);
+                // converge if cs is reachable:
+                for (const CallEdge &e : cg.edgesFrom(f)) {
+                    if (e.viaPrimitive)
+                        continue;
+
+                    auto st = _stateBeforeInstr.find(e.site);
+                    if (st != _stateBeforeInstr.end())
+                        converge(_entryState[e.callee], st->second.must, st->second.may);
+                }
             }
         }
     }
-
-    buildAccesses();
 }
 
 void Lockset::stateTransfer(uint32_t instrId, LockState& must, LockState &may) const {
