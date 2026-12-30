@@ -14,6 +14,7 @@
 
 typedef std::pair<uint32_t, llvm::SparseBitVector<>> HeldByPair;
 typedef llvm::DenseMap<uint32_t, llvm::SmallVector<HeldByPair, 2>> MustByType;
+static constexpr unsigned int ThreadTopDownLimit = 64;
 
 struct LockState {
     bool valid = false;

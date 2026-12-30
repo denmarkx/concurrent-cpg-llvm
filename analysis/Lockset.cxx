@@ -107,7 +107,7 @@ void Lockset::run() {
 
     // Figure out what each thread holds at each access:
     const auto &threads = _tr.getAllThreads();
-    if (threads.size() > 1) {
+    if (threads.size() > 1 && threads.size() <= ThreadTopDownLimit) {
         for (const Thread &t : threads) {
             for (TwoState &e : _entryState)
                 e = TwoState{};
