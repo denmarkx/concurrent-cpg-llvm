@@ -1,14 +1,19 @@
 #pragma once
 
+#include "analysis/MHParallel.h"
 #include "analysis/SyncModel.h"
 #include "analysis/ThreadResolver.h"
 #include "andersen/PointsToAnalysis.h"
 #include "program/OperationSummary.h"
 #include "program/ProgramAnalysis.h"
 #include "llvm/ADT/MapVector.h"
+#include "llvm/ADT/SmallVector.h"
 #include "llvm/ADT/SparseBitVector.h"
 #include <cstdint>
 #include <optional>
+
+typedef std::pair<uint32_t, llvm::SparseBitVector<>> HeldByPair;
+typedef llvm::DenseMap<uint32_t, llvm::SmallVector<HeldByPair, 2>> MustByType;
 
 struct LockState {
     bool valid = false;
@@ -52,6 +57,7 @@ struct Access {
     bool atomic = false;
     llvm::SparseBitVector<> locations;
     llvm::SparseBitVector<> heldBefore;
+    llvm::SmallVector<HeldByPair, 1> heldByThread;
 };
 
 class Accesses {
@@ -103,6 +109,7 @@ private:
     std::vector<TwoState> _blockIn; // func -> block input
     std::vector<TwoState> _entryState;
     llvm::DenseMap<uint32_t, TwoState> _stateBeforeInstr;
+    MustByType _mustByThread;
 };
 
 constexpr uint32_t sharedBit = 1u << 31;
@@ -114,4 +121,48 @@ inline bool excludes(const llvm::SparseBitVector<> &a, const llvm::SparseBitVect
             return true;
     }
     return false;
+}
+
+inline llvm::SparseBitVector<> getHeldIn(const Access &acc, uint32_t threadId) {
+    for (const auto &p : acc.heldByThread)
+        if (p.first == threadId)
+            return p.second;
+    return acc.heldBefore;
+}
+
+inline bool excludesInThreads(const Access &a, const Access &b, const ThreadResolver *tr, const MHParallel &mhp) {
+    if (!tr || (a.heldByThread.empty() && b.heldByThread.empty()))
+        return excludes(a.heldBefore, b.heldBefore);
+
+    llvm::SmallVector<uint32_t, 4> ta;
+    llvm::SmallVector<uint32_t, 4> tb;
+
+    for (const auto &p : a.heldByThread)
+        ta.push_back(p.first);
+
+    for (const auto &p : b.heldByThread)
+        tb.push_back(p.first);
+
+    if (ta.empty())
+        ta.push_back(~0u);
+
+    if (tb.empty())
+        tb.push_back(~0u);
+
+    const auto &threads = tr->getAllThreads();
+    for (uint32_t x : ta) {
+        for (uint32_t y : tb) {
+            if (x == y && x != ~0u && x < threads.size() && threads[x].m == Count::One) {
+                continue;
+            }
+
+            // the 2 threads' runs of these instrs cant overlap
+            if (x != ~0u && y != ~0u && !mhp.mhpThreads(x, a.instr, y, b.instr))
+                continue;
+
+            if (!excludes(getHeldIn(a, x), getHeldIn(b, y)))
+                return false;
+        }
+    }
+    return true;
 }

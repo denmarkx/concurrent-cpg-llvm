@@ -95,7 +95,7 @@ void AnalysisRun::populate() {
 std::vector<Finding> AnalysisRun::computeRaces() const {
     std::vector<Finding> out;
 
-    auto candidates = findRaces(*_p, *_pta, _ls->getAccesses(), *_mm, *_mhp, _shared);
+    auto candidates = findRaces(*_p, *_pta, _ls->getAccesses(), *_mm, *_mhp, _shared, _threads.get());
     for (size_t i=0; i < candidates.size(); i++) {
         const RaceCandidate &r = candidates[i];
         Finding f{FindingType::RACE, i};
