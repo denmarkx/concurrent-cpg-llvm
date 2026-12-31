@@ -46,12 +46,25 @@ void Ownership::run() {
     const auto &instrs = _p.getInstructions();
     _owned.resize(instrs.size());
 
+    llvm::DenseSet<uint32_t> entries;
+    for (const Thread &t : _tr.getAllThreads()) {
+        entries.insert(t.entries.begin(), t.entries.end());
+    }
+
     for (const FunctionInfo &fi : _p.getFunctions()) {
         const llvm::Function &f = *fi.f;
         if (f.isDeclaration())
             continue;
         if (f.getReturnType()->isPointerTy())
             _returning.insert(&f);
+
+        bool direct = !f.hasAddressTaken() && !entries.contains(_p.getFuncId(&f)) && !f.use_empty();
+        for (const llvm::Argument &arg : f.args()) {
+            if (direct && arg.getType()->isPointerTy()) {
+                _parameters.insert(&arg);
+                _deepParams.insert(&arg);
+            }
+        }
     }
 
     // T: functions returning owned roots and params a function publishes
@@ -60,6 +73,8 @@ void Ownership::run() {
     for (unsigned int i=0; i < 20; i++) {
         llvm::DenseSet<const llvm::Function *> returning;
         llvm::DenseSet<std::pair<const llvm::Function *, unsigned int>> publishing;
+        llvm::DenseMap<const llvm::Argument*, bool> paramValid;
+        llvm::DenseMap<const llvm::Argument*, bool> paramDeep;
 
         for (const FunctionInfo &fi : _p.getFunctions()) {
             const llvm::Function &f = *fi.f;
@@ -110,22 +125,68 @@ void Ownership::run() {
                         any = true;
                         all = all && r &&
                             !llvm::isa<llvm::Argument>(r) &&
-                            !llvm::isa<llvm::AllocaInst>(r);
+                            !llvm::isa<llvm::AllocaInst>(r) &&
+                            !_deep.count(r) &&
+                            !_slotWrites.count(r) &&
+                            isOwnedAt(v, ret);
                     }
                 }
 
                 if (any && all)
                     returning.insert(&f);
             }
+
+            // traversing through the arguments at the calls that f makes
+            bool runs = false;
+            for (const Thread &t : _tr.getAllThreads()) {
+                runs |= t.exec[_p.getFuncId(&f)] != Count::Zero;
+            }
+
+            if (runs) {
+                for (const llvm::Instruction &i : llvm::instructions(f)) {
+                    auto *cb = llvm::dyn_cast<llvm::CallBase>(&i);
+                    const llvm::Function *c = cb ? cb->getCalledFunction() : nullptr;
+                    if (!c || c->isDeclaration())
+                        continue;
+
+                    for (unsigned int k=0; k < cb->arg_size() && k < c->arg_size(); k++) {
+                        const llvm::Argument *p = c->getArg(k);
+                        if (!p->getType()->isPointerTy())
+                            continue;
+
+                        const llvm::Value *arg = cb->getArgOperand(k);
+                        bool valid = llvm::isa<llvm::ConstantPointerNull>(arg->stripPointerCasts()) || isOwnedAt(arg, cb);
+
+                        auto [it, fresh] = paramValid.try_emplace(p, valid);
+                        if (!fresh)
+                            it->second = it->second && valid;
+                    }
+                }
+            }
         }
 
-        bool stable = returning.size() == _returning.size() &&
-            publishing.size() == _publishing.size();
+        llvm::DenseSet<const llvm::Argument*> owned;
+        llvm::DenseSet<const llvm::Argument*> deepOwned;
+        for (const llvm::Argument *p : _parameters) {
+            if (paramValid.lookup(p)) {
+                owned.insert(p);
+                if (paramDeep.lookup(p) && _deepParams.contains(p))
+                    deepOwned.insert(p);
+            }
+        }
+
+        bool stable = returning.size() == _returning.size()
+            && publishing.size() == _publishing.size()
+            && deepOwned.size() == _deepParams.size()
+            && owned.size() == _parameters.size();
 
         for (const auto &x : publishing)
             stable = stable && _publishing.contains(x);
+
         _returning = std::move(returning);
         _publishing = std::move(publishing);
+        _parameters = std::move(owned);
+        _deepParams = std::move(deepOwned);
 
         // TODO: this is the fixpoint condition, but i need to read more on racerd
         // + what it references to see if there is a time complexity for this

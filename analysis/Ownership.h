@@ -56,6 +56,7 @@ private:
 
     llvm::DenseSet<const llvm::Function *> _returning;
     llvm::DenseSet<const llvm::Argument *> _parameters;
+    llvm::DenseSet<const llvm::Argument *> _deepParams;
     llvm::DenseSet<std::pair<const llvm::Function *, unsigned int>> _publishing;
 
     llvm::DenseMap<const llvm::Value*, const llvm::Value*> _root;
@@ -64,7 +65,9 @@ private:
 
     llvm::DenseMap<const llvm::Value*, llvm::SmallVector<const llvm::Instruction*, 4>> _published;
     llvm::DenseMap<const llvm::Value*, llvm::SmallVector<const llvm::Instruction*, 4>> _slotWrites;
+
     llvm::DenseMap<const llvm::Value*, llvm::SmallVector<const llvm::Value*, 2>> _containers;
+    llvm::DenseMap<const llvm::Value*, const llvm::Value *> _deep;
 
     llvm::SmallVector<std::pair<const llvm::Value*, const llvm::Value*>, 16> _merge;
 

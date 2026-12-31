@@ -125,6 +125,23 @@ const llvm::Value* Ownership::getRootOf(const llvm::Value *v, unsigned int depth
         } else if (llvm::isa<llvm::AllocaInst>(obj) || 
                 (llvm::isa<llvm::Argument>(obj) && llvm::cast<llvm::Argument>(obj)->hasByValAttr())) {
             root = getLocalSlot(*load, obj, depth);
+        } else {
+            // what an owned obj pts to is owned with it
+            // so a load from owned mem becomes a root even though its contained in a container's root
+            // so we'll keep those in _deep
+            const llvm::Value *c = getRootOf(load->getPointerOperand(), depth+1);
+            if (auto *arg = llvm::dyn_cast_or_null<llvm::Argument>(c); arg && !_deepParams.contains(arg)) {
+                c = nullptr;
+            }
+
+            if (c && llvm::isa<llvm::AllocaInst>(c)) {
+                c = nullptr;
+            }
+
+            if (c) {
+                _deep[load] = c;
+                root = load;
+            }
         }
 
     } else if (llvm::isa<llvm::PHINode>(v) || llvm::isa<llvm::SelectInst>(v)) {
