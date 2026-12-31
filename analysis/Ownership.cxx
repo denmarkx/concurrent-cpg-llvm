@@ -1,7 +1,9 @@
 #include "Ownership.h"
 #include "program/OperationSummary.h"
 #include "program/ProgramAnalysis.h"
+#include "llvm/ADT/DenseMap.h"
 #include "llvm/ADT/SmallVector.h"
+#include "llvm/ADT/SparseBitVector.h"
 #include "llvm/Analysis/ValueTracking.h"
 #include "llvm/IR/Constants.h"
 #include "llvm/IR/Function.h"
@@ -107,6 +109,13 @@ void Ownership::analyzeFunction(const llvm::Function &f) {
             getRootOf(&arg);
     }
 
+    // Object of each grp of roots. PTA is used here for things like std::ref
+    llvm::DenseMap<const llvm::Value*, llvm::SparseBitVector<>> objs;
+    for (const auto &[v, r] : _root) {
+        if (r && r == v)
+            objs[getGroupOf(r)] |= getObjectsOf(r);
+    }
+
     for (const llvm::Instruction &i : llvm::instructions(f)) {
         if (auto *st = llvm::dyn_cast<llvm::StoreInst>(&i)) {
             const llvm::Value *val = st->getValueOperand();
@@ -119,6 +128,8 @@ void Ownership::analyzeFunction(const llvm::Function &f) {
 
             if (root)
                 roots.push_back(root);
+            else
+                addAliased(val, objs, roots);
 
             for (const llvm::Value *rt : roots) {
                 if (!in)
@@ -143,6 +154,8 @@ void Ownership::analyzeFunction(const llvm::Function &f) {
                 llvm::SmallVector<const llvm::Value*, 4> roots;
                 if (root)
                     roots.push_back(root);
+                else
+                    addAliased(arg, objs, roots);
 
                 if (roots.empty())
                     continue;

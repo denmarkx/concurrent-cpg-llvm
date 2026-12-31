@@ -1,7 +1,9 @@
 #include "Ownership.h"
 #include "analysis/HeapContextClone.h"
+#include "andersen/PointsToAnalysis.h"
 #include "llvm/ADT/APInt.h"
 #include "llvm/ADT/SmallVector.h"
+#include "llvm/ADT/SparseBitVector.h"
 #include "llvm/Analysis/ValueTracking.h"
 #include "llvm/IR/DataLayout.h"
 #include "llvm/IR/Function.h"
@@ -119,5 +121,25 @@ const llvm::Value* Ownership::getGroupOf(const llvm::Value *root) const {
         if (it == _parent.end() || it->second == root)
             return root;
         root = it->second;
+    }
+}
+
+const llvm::SparseBitVector<> Ownership::getObjectsOf(const llvm::Value *v) const {
+    llvm::SparseBitVector<> out;
+    for (uint32_t l : _pta.ptsOf(v)) {
+        if (_pta.objs[_pta.locs[l].objectId].kind != ObjectKind::UNIVERSAL)
+            out.set(_pta.locs[l].objectId);
+    }
+    return out;
+}
+
+void Ownership::addAliased(const llvm::Value *v, llvm::DenseMap<const llvm::Value*, llvm::SparseBitVector<>> &objs, llvm::SmallVectorImpl<const llvm::Value*> &out) {
+    llvm::SparseBitVector<> o = getObjectsOf(v);
+    if (o.empty())
+        return;
+
+    for (const auto &[grp, os] : objs) {
+        if (os.intersects(o))
+            out.push_back(grp);
     }
 }

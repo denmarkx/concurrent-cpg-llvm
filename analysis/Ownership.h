@@ -6,6 +6,7 @@
 #include "program/OperationSummary.h"
 #include "program/ProgramAnalysis.h"
 #include "llvm/ADT/BitVector.h"
+#include "llvm/ADT/SparseBitVector.h"
 #include "llvm/IR/Instructions.h"
 
 /*
@@ -32,6 +33,9 @@ private:
     std::pair<const llvm::Value*, int64_t> cellOfAny(const llvm::Value *ptr);
 
     const llvm::Value* getGroupOf(const llvm::Value *root) const;
+    const llvm::SparseBitVector<> getObjectsOf(const llvm::Value *v) const;
+
+    void addAliased(const llvm::Value *v, llvm::DenseMap<const llvm::Value*, llvm::SparseBitVector<>> &objs, llvm::SmallVectorImpl<const llvm::Value*> &out);
 
 private:
     const ProgramAnalysis &_p;
