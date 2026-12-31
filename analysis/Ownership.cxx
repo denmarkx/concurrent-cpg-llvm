@@ -168,5 +168,20 @@ void Ownership::analyzeFunction(const llvm::Function &f) {
                 }
             }
         }
+
+        else if (auto *pti = llvm::dyn_cast<llvm::PtrToIntInst>(&i)) {
+            if (const llvm::Value *root = getRootOf(pti->getPointerOperand()))
+                _published[getGroupOf(root)].push_back(&i);
+        }
+
+        else if (llvm::isa<llvm::AtomicCmpXchgInst>(&i) || llvm::isa<llvm::AtomicRMWInst>(&i)) {
+            for (const llvm::Use &u : i.operands()) {
+                if (u->getType()->isPointerTy() && u.getOperandNo() > 0) {
+                    if (const llvm::Value *root = getRootOf(u.get())) {
+                        _published[getGroupOf(root)].push_back(&i);
+                    }
+                }
+            }
+        }
     }
 }
