@@ -15,6 +15,8 @@
 #include "llvm/TargetParser/Triple.h"
 #include "llvm/Transforms/Utils/Cloning.h"
 #include "llvm/Analysis/TypeBasedAliasAnalysis.h"
+#include <fstream>
+#include <ios>
 
 typedef std::vector<std::pair<const WitnessAccess*, const WitnessAccess*>> WitnessPairType;
 
@@ -49,6 +51,11 @@ std::string getObjectName(const PtsObj &o) {
         }
     }
     return o.site->getName().str();
+}
+
+std::string getLocName(PointsToAnalysis &pta, uint32_t l) {
+    const PtsObj &o = pta.objs[pta.locs[l].objectId];
+    return getObjectName(o) + " +" + std::to_string(pta.locs[l].offset);
 }
 
 const std::string& AnalysisRun::getCauseOf(HeapTypes &heap, uint32_t l) {
@@ -99,10 +106,8 @@ std::string AnalysisRun::getDegradeCause(HeapTypes &heap, uint32_t l) {
 }
 
 void AnalysisRun::classify(Finding &f) {
-    if (f.accesses.size() < 2) {
-        llvm::errs() << "f.accesses < 2\n";
+    if (f.accesses.size() < 2)
         return;
-    }
 
     HeapTypes heap(_p->m->getDataLayout());
     llvm::TargetLibraryInfoImpl tlii(llvm::Triple(_p->m->getTargetTriple()));
@@ -155,10 +160,8 @@ void AnalysisRun::classify(Finding &f) {
                 remote = &a;
         }
 
-        if (!remote) {
-            llvm::errs() << "!remote\n";
+        if (!remote)
             return;
-        }
 
         for (const WitnessAccess &a : f.accesses) {
             if (&a != remote)
@@ -176,10 +179,7 @@ void AnalysisRun::classify(Finding &f) {
         );
     }
 
-    llvm::errs() << "refuted = " << refuted << "\n";
-
     if (refuted) {
-        llvm::errs() << "refuted\n";
         f.triage = Triage::REFUTED;
         return;
     }
@@ -196,8 +196,8 @@ void AnalysisRun::classify(Finding &f) {
     for (uint32_t l : shared) {
         if (getCauseOf(heap, l).empty()) {
             f.triage = Triage::REPORTED;
+            f.locKey = getLocName(*_pta, l);
             f.locId = l;
-            llvm::errs() << "reported\n";
             return;
         }
     }
@@ -212,18 +212,32 @@ void AnalysisRun::classify(Finding &f) {
 
     uint32_t front = shared.front();
     f.cause = getCauseOf(heap, shared.front());
-    llvm::errs() << (unsigned int)f.triage << "\n";
-    llvm::errs() << f.cause << "\n";
-    llvm::errs() << "triage deg\n";
 }
 
 void AnalysisRun::classifyEvidence() {
     if (_races.empty() && _atomicity.empty())
         return;
 
-    for (Finding &f : _races)
-        classify(f);
+    std::ofstream triage("triage.csv", std::ios_base::binary);
+    triage << "TRIAGE_TYPE,CAUSE,LOC_KEY,LOC_ID\n";
 
-    for (Finding &f : _atomicity)
+    auto write = [&](const Finding &f) {
+        triage << toString(f.triage) << ","
+            << f.cause << ","
+            << f.locKey << ","
+            << f.locId << "\n";
+    };
+
+    for (Finding &f : _races) {
         classify(f);
+        write(f);
+    }
+
+    for (Finding &f : _atomicity) {
+        classify(f);
+        write(f);
+    }
+
+    triage.flush();
+    triage.close();
 }

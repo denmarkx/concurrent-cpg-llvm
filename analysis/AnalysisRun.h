@@ -174,3 +174,8 @@ inline std::string AnalysisRun::position(uint32_t instr) const {
         debugLoc = debugLoc->getInlinedAt();
     return debugLoc->getFilename().str() + ":" + std::to_string(debugLoc->getLine());
 }
+
+inline std::string toString(Triage t) {
+    static const char *triageNames[] = {"REPORTED", "DEGRADED", "REFUTED"};
+    return triageNames[unsigned(t)];
+}
