@@ -98,7 +98,9 @@ void Ownership::run() {
 void Ownership::analyzeFunction(const llvm::Function &f) {
     _root.clear();
     _published.clear();
+    _parent.clear();
     _slotWrites.clear();
+    _containers.clear();
 
     for (const llvm::Instruction &instr : llvm::instructions(f))
         if (instr.getType()->isPointerTy())
