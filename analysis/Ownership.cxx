@@ -20,6 +20,18 @@ bool Ownership::isOwnedAt(const llvm::Value *ptr, const llvm::Instruction *at) {
     if (!root || _root.lookup(root) != root)
         return false;
 
+    llvm::SmallVector<const llvm::Instruction*, 8> published;
+    llvm::SmallPtrSet<const llvm::Value*, 8> seen;
+    getPublicationsOf(getGroupOf(root), published, seen);
+
+    llvm::SmallPtrSet<const llvm::Instruction*, 8> block;
+    getBlockersOf(root, block);
+
+    for (const llvm::Instruction *instr : published) {
+        if (instr == root || reaches(instr, at, block))
+            return false;
+    }
+
     return true;
 }
 
@@ -113,6 +125,24 @@ void Ownership::run() {
         // and if they can guarantee termination
         if (stable)
             break;
+    }
+
+    const llvm::Function *prev = nullptr;
+    for (const Access &acc : _ls.getAccesses().all()) {
+        const llvm::Instruction *instr = instrs[acc.instr];
+        if (instr->getFunction() != prev) {
+            prev = instr->getFunction();
+            analyzeFunction(*prev);
+        }
+
+        bool owned = false;
+        if (const llvm::Value *ptr = llvm::getLoadStorePointerOperand(instr)) {
+            owned = isOwnedAt(ptr, instr);
+        }
+
+        if (owned) {
+            _owned.set(acc.instr);
+        }
     }
 }
 

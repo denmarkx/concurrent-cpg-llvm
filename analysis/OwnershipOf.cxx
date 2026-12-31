@@ -8,6 +8,7 @@
 #include "llvm/IR/DataLayout.h"
 #include "llvm/IR/Function.h"
 #include "llvm/IR/InstrTypes.h"
+#include "llvm/IR/Instruction.h"
 #include "llvm/IR/Instructions.h"
 #include "llvm/IR/User.h"
 
@@ -162,4 +163,64 @@ void Ownership::getPublicationsOf(const llvm::Value *v, llvm::SmallVectorImpl<co
             getPublicationsOf(getGroupOf(c), out, seen);
         }
     }
+}
+
+void Ownership::getBlockersOf(const llvm::Value *v, llvm::SmallPtrSetImpl<const llvm::Instruction *> &out,
+        unsigned int depth) const {
+    if (depth > 8)
+        return;
+
+    if (auto wrt = _slotWrites.find(v); wrt != _slotWrites.end()) {
+        out.insert(wrt->second.begin(), wrt->second.end());
+        return;
+    }
+
+    if (auto *instr = llvm::dyn_cast<llvm::Instruction>(v))
+        out.insert(instr);
+}
+
+/*
+ * T if from reaches to on a path that passes none of the blockers.
+*/
+bool Ownership::reaches(const llvm::Instruction *from, const llvm::Instruction *to,
+        const llvm::SmallPtrSetImpl<const llvm::Instruction *> &block) const {
+    
+    auto check = [&](const llvm::BasicBlock *bb, const llvm::Instruction *start, const llvm::Instruction *end) {
+        bool on = (start == nullptr);
+        for (const llvm::Instruction &i : *bb) {
+            if (&i == end)
+                return false;
+            if (on && block.contains(&i))
+                return true;
+            if (&i == start)
+                on = true;
+        }
+        return false;
+    };
+
+    const llvm::BasicBlock *fb = from->getParent();
+    const llvm::BasicBlock *tb = to->getParent();
+
+    if (fb == tb && from->comesBefore(to))
+        return !check(fb, from, to);
+
+    if (check(fb, from, nullptr))
+        return false;
+
+    llvm::SmallPtrSet<const llvm::BasicBlock*, 32> seen;
+    llvm::SmallVector<const llvm::BasicBlock*, 32> work;
+    work.insert(work.end(), llvm::succ_begin(fb), llvm::succ_end(fb));
+
+    while (!work.empty()) {
+        const llvm::BasicBlock *bb = work.pop_back_val();
+        if (!seen.insert(bb).second)
+            continue;
+        if (bb == tb && !check(bb, nullptr, to))
+            return true;
+        if (check(bb, nullptr, nullptr))
+            continue;
+        work.append(llvm::succ_begin(bb), llvm::succ_end(bb));
+    }
+
+    return false;
 }

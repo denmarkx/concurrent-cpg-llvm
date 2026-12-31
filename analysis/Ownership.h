@@ -38,6 +38,12 @@ private:
     void getPublicationsOf(const llvm::Value *v, llvm::SmallVectorImpl<const llvm::Instruction *> &out,
         llvm::SmallPtrSetImpl<const llvm::Value*> &seen) const;
 
+    void getBlockersOf(const llvm::Value *v, llvm::SmallPtrSetImpl<const llvm::Instruction *> &out,
+        unsigned int depth=0) const;
+
+    bool reaches(const llvm::Instruction *from, const llvm::Instruction *to,
+        const llvm::SmallPtrSetImpl<const llvm::Instruction *> &block) const;
+
     void addAliased(const llvm::Value *v, llvm::DenseMap<const llvm::Value*, llvm::SparseBitVector<>> &objs, llvm::SmallVectorImpl<const llvm::Value*> &out);
 
 private:
