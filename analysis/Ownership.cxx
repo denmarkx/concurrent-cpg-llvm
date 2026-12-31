@@ -157,6 +157,14 @@ void Ownership::run() {
                         const llvm::Value *arg = cb->getArgOperand(k);
                         bool valid = llvm::isa<llvm::ConstantPointerNull>(arg->stripPointerCasts()) || isOwnedAt(arg, cb);
 
+                        const llvm::Value *rt = valid ? getRootOf(arg) : nullptr;
+                        bool deep = !rt || llvm::isa<llvm::AllocaInst>(rt) ||
+                            (llvm::isa<llvm::Argument>(rt) && !_deepParams.contains(llvm::cast<llvm::Argument>(rt)));
+
+                        auto [deepIt, deepFresh] = paramDeep.try_emplace(p, deep);
+                        if (!deepFresh)
+                            deepIt->second = deepIt->second && deep;
+
                         auto [it, fresh] = paramValid.try_emplace(p, valid);
                         if (!fresh)
                             it->second = it->second && valid;
