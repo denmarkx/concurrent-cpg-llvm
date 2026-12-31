@@ -28,6 +28,7 @@ private:
 
     const llvm::Value* getRootOf(const llvm::Value *v, unsigned int depth=0);
     const llvm::Value* getLocalSlot(const llvm::LoadInst &load, const llvm::Value *slot, unsigned int depth=0);
+    const llvm::StoreInst* getUnlinkOf(const llvm::LoadInst &load);
 
     std::pair<const llvm::Value*, int64_t> getCellOf(const llvm::Value *ptr);
     std::pair<const llvm::Value*, int64_t> cellOfAny(const llvm::Value *ptr);
@@ -59,6 +60,7 @@ private:
 
     llvm::DenseMap<const llvm::Value*, const llvm::Value*> _root;
     llvm::DenseMap<const llvm::Value*, const llvm::Value*> _parent;
+    llvm::DenseMap<const llvm::Value*, const llvm::StoreInst*> _unlink;
 
     llvm::DenseMap<const llvm::Value*, llvm::SmallVector<const llvm::Instruction*, 4>> _published;
     llvm::DenseMap<const llvm::Value*, llvm::SmallVector<const llvm::Instruction*, 4>> _slotWrites;

@@ -3,6 +3,7 @@
 #include "analysis/Lockset.h"
 #include "analysis/MemoryModel.h"
 #include "analysis/MHParallel.h"
+#include "analysis/Ownership.h"
 #include "analysis/ThreadResolver.h"
 #include "andersen/PointsToAnalysis.h"
 #include "program/ProgramAnalysis.h"
@@ -44,7 +45,8 @@ inline bool overlaps(const PointsToAnalysis &pta, const Access &a, const Access 
     return false;
 }
 
-inline std::vector<RaceCandidate> findRaces(const ProgramAnalysis &p, const PointsToAnalysis &pta, const Accesses &acc, const MemoryModel &mm, const MHParallel &mhp, const llvm::BitVector &shared, const ThreadResolver *tr = nullptr) {
+inline std::vector<RaceCandidate> findRaces(const ProgramAnalysis &p, const PointsToAnalysis &pta, const Accesses &acc, const MemoryModel &mm,
+    const MHParallel &mhp, const llvm::BitVector &shared, const ThreadResolver *tr = nullptr, const Ownership *ownership = nullptr) {
     std::vector<RaceCandidate> out;
     llvm::DenseSet<std::pair<uint32_t, uint32_t>> seen;
     llvm::DenseSet<std::pair<uint32_t, uint32_t>> serial;
@@ -73,6 +75,9 @@ inline std::vector<RaceCandidate> findRaces(const ProgramAnalysis &p, const Poin
                 }
 
                 if (!overlaps(pta, a, b, obj))
+                    continue;
+
+                if (ownership && (ownership->isOwned(a.instr) || ownership->isOwned(b.instr)))
                     continue;
 
                 uint32_t x = std::min(a.instr, b.instr);

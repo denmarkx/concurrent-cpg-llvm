@@ -7,6 +7,7 @@
 #include "llvm/Analysis/ValueTracking.h"
 #include "llvm/IR/Constants.h"
 #include "llvm/IR/DataLayout.h"
+#include "llvm/IR/Dominators.h"
 #include "llvm/IR/Function.h"
 #include "llvm/IR/InstrTypes.h"
 #include "llvm/IR/Instruction.h"
@@ -118,8 +119,11 @@ const llvm::Value* Ownership::getRootOf(const llvm::Value *v, unsigned int depth
     } else if (auto *load = llvm::dyn_cast<llvm::LoadInst>(v)) {
         const llvm::Value *obj = llvm::getUnderlyingObject(load->getPointerOperand());
 
-        if (llvm::isa<llvm::AllocaInst>(obj) || 
-            (llvm::isa<llvm::Argument>(obj) && llvm::cast<llvm::Argument>(obj)->hasByValAttr())) {
+        if (const llvm::StoreInst *store = getUnlinkOf(*load)) {
+            _unlink[load] = store;
+            root = load;
+        } else if (llvm::isa<llvm::AllocaInst>(obj) || 
+                (llvm::isa<llvm::Argument>(obj) && llvm::cast<llvm::Argument>(obj)->hasByValAttr())) {
             root = getLocalSlot(*load, obj, depth);
         }
 
@@ -261,4 +265,34 @@ bool Ownership::reaches(const llvm::Instruction *from, const llvm::Instruction *
     }
 
     return false;
+}
+
+/*
+ * Returns the store that unlinks wha ta load under a lock took from its cell.
+*/
+const llvm::StoreInst* Ownership::getUnlinkOf(const llvm::LoadInst &load) {
+    if (!load.getType()->isPointerTy())
+        return nullptr;
+
+    uint32_t instr = _p.getInstrId(&load);
+    const llvm::SparseBitVector<> &held = _ls.getMayAt(instr);
+    if (held.empty())
+        return nullptr;
+
+    auto cell = cellOfAny(load.getPointerOperand());
+    const llvm::Function *f = load.getFunction();
+    const llvm::DominatorTree &dt = _p.getDomTree(_p.getFuncId(f));
+
+    for (const llvm::Instruction &i : llvm::instructions(*f)) {
+        if (auto *store = llvm::dyn_cast<llvm::StoreInst>(&i)) {
+            if (store->getValueOperand()->getType()->isPointerTy()
+                && cellOfAny(store->getPointerOperand()) == cell
+                && dt.dominates(&load, store)
+                && _ls.getMayAt(_p.getInstrId(store)).intersects(held)) {
+                return store;
+            }
+        }
+    }
+
+    return nullptr;
 }

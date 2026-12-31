@@ -20,6 +20,13 @@ bool Ownership::isOwnedAt(const llvm::Value *ptr, const llvm::Instruction *at) {
     if (!root || _root.lookup(root) != root)
         return false;
 
+    if (auto *load = llvm::dyn_cast<llvm::LoadInst>(root)) {
+        auto u = _unlink.find(load);
+        if (u != _unlink.end() && u->second != at && 
+            !_p.getDomTree(_p.getFuncId(at->getFunction())).dominates(u->second, at))
+            return false;
+    }
+
     llvm::SmallVector<const llvm::Instruction*, 8> published;
     llvm::SmallPtrSet<const llvm::Value*, 8> seen;
     getPublicationsOf(getGroupOf(root), published, seen);
@@ -180,6 +187,7 @@ void Ownership::analyzeFunction(const llvm::Function &f) {
     _slotWrites.clear();
     _containers.clear();
     _merge.clear();
+    _unlink.clear();
 
     for (const llvm::Instruction &instr : llvm::instructions(f))
         if (instr.getType()->isPointerTy())
