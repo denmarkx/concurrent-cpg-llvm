@@ -224,10 +224,25 @@ void Ownership::getPublicationsOf(const llvm::Value *v, llvm::SmallVectorImpl<co
     }
 }
 
+/*
+ * Only gets the instructions that make a root's next instance
+ * in the case of a cell (list->other), we also get the stores to that cell
+ * which should already be cached at this point for the current function.
+*/
 void Ownership::getBlockersOf(const llvm::Value *v, llvm::SmallPtrSetImpl<const llvm::Instruction *> &out,
         unsigned int depth) const {
     if (depth > 8)
         return;
+
+    if (auto d = _deep.find(v); d != _deep.end()) {
+        auto cell = _cellKey.lookup(v);
+        for (const llvm::StoreInst *st : _cellStores.lookup(cell)) {
+            out.insert(st);
+        }
+
+        getBlockersOf(d->second, out, depth+1);
+        return;
+    }
 
     if (auto wrt = _slotWrites.find(v); wrt != _slotWrites.end()) {
         out.insert(wrt->second.begin(), wrt->second.end());

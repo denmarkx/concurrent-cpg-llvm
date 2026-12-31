@@ -24,6 +24,8 @@ public:
 
 private:
     void analyzeFunction(const llvm::Function &f);
+    void populateCellStores(const llvm::Function &f);
+
     bool isOwnedAt(const llvm::Value *ptr, const llvm::Instruction *at);
 
     const llvm::Value* getRootOf(const llvm::Value *v, unsigned int depth=0);
@@ -70,6 +72,11 @@ private:
     llvm::DenseMap<const llvm::Value*, const llvm::Value *> _deep;
 
     llvm::SmallVector<std::pair<const llvm::Value*, const llvm::Value*>, 16> _merge;
+
+    llvm::DenseMap<const llvm::Value*, std::pair<const llvm::Value*, int64_t>> _cellKey;
+    llvm::DenseMap<
+        std::pair<const llvm::Value*, int64_t>,
+        llvm::SmallVector<const llvm::StoreInst*, 2>> _cellStores;
 
     llvm::BitVector _owned;
 };

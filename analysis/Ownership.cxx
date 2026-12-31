@@ -258,6 +258,8 @@ void Ownership::analyzeFunction(const llvm::Function &f) {
     _merge.clear();
     _unlink.clear();
     _deep.clear();
+    _cellStores.clear();
+    _cellKey.clear();
 
     for (const llvm::Instruction &instr : llvm::instructions(f))
         if (instr.getType()->isPointerTy())
@@ -274,6 +276,8 @@ void Ownership::analyzeFunction(const llvm::Function &f) {
         if (aGrp != bGrp)
             _parent[aGrp] = bGrp;
     }
+
+    populateCellStores(f);    
 
     // Object of each grp of roots. PTA is used here for things like std::ref
     llvm::DenseMap<const llvm::Value*, llvm::SparseBitVector<>> objs;
@@ -360,6 +364,51 @@ void Ownership::analyzeFunction(const llvm::Function &f) {
                         _published[getGroupOf(root)].push_back(&i);
                     }
                 }
+            }
+        }
+    }
+}
+
+void Ownership::populateCellStores(const llvm::Function &f) {
+    llvm::DenseMap<std::pair<const llvm::Value*, int64_t>, const llvm::Value *> firstAt;
+
+    // contents of a cell are 1 grp, contained in the container's grp
+    auto cellKeyOf = [&](const llvm::Value *ptr) -> std::pair<const llvm::Value*, int64_t> {
+        auto c = cellOfAny(ptr);
+        const llvm::Value *root = getRootOf(c.first);
+        return {root ? getGroupOf(root) : nullptr, c.second};
+    };
+
+    for (const auto &[ld, c] : _deep) {
+        auto *load = llvm::dyn_cast<llvm::LoadInst>(ld);
+        if (!load) {
+            _cellKey[ld] = {ld, 0};
+            continue;
+        }
+
+        auto k = cellKeyOf(load->getPointerOperand());
+        _cellKey[ld] = k;
+
+        auto [it, fresh] = firstAt.try_emplace(k, ld);
+        if (!fresh) {
+            // in thi scase, we merge:
+            const llvm::Value *a = ld;
+            const llvm::Value *b = it->second;
+            if (a != b)
+                _parent[a] = b;
+        }
+    }
+
+    // now populate containers with whats in deep
+    for (const auto &[ld, c] : _deep) {
+        _containers[getGroupOf(ld)].push_back(c);
+    }
+
+    // and cache the stores for the current func so that the store's ptr cell key knows about the actual store
+    for (const llvm::Instruction &i : llvm::instructions(f)) {
+        if (auto *st = llvm::dyn_cast<llvm::StoreInst>(&i)) {
+            if (getRootOf(st->getPointerOperand())) {
+                _cellStores[cellKeyOf(st->getPointerOperand())].push_back(st);
             }
         }
     }
