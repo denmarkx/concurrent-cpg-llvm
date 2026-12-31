@@ -138,6 +138,21 @@ void Ownership::run() {
         bool owned = false;
         if (const llvm::Value *ptr = llvm::getLoadStorePointerOperand(instr)) {
             owned = isOwnedAt(ptr, instr);
+        } else if (auto *x = llvm::dyn_cast<llvm::AtomicCmpXchgInst>(instr)) {
+            owned = isOwnedAt(x->getPointerOperand(), instr);
+        } else if (auto *x = llvm::dyn_cast<llvm::AtomicRMWInst>(instr)) {
+            owned = isOwnedAt(x->getPointerOperand(), instr);
+        } else if (auto *cb = llvm::dyn_cast<llvm::CallBase>(instr); cb) {
+            owned = true;
+            bool any = false;
+
+            for (unsigned int i=0; i < cb->arg_size(); i++) {
+                if (cb->getArgOperand(i)->getType()->isPointerTy() && !cb->paramHasAttr(i, llvm::Attribute::StructRet)) {
+                    any = true;
+                    owned = owned && isOwnedAt(cb->getArgOperand(i), instr);
+                }
+                owned = owned && any;
+            }
         }
 
         if (owned) {
