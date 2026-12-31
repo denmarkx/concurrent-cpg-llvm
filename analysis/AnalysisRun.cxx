@@ -55,6 +55,8 @@ AnalysisRun::AnalysisRun(llvm::Module &m) {
     _races = computeRaces();
     _atomicity = computeAtomicity();
     _deadlocks = computeDeadlocks();
+
+    classifyEvidence();
 }
 
 void AnalysisRun::populate() {

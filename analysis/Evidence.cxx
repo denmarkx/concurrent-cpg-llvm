@@ -1,0 +1,164 @@
+#include "analysis/AnalysisRun.h"
+#include "andersen/HeapTypes.h"
+#include "andersen/PointsToAnalysis.h"
+#include "llvm/Analysis/AliasAnalysis.h"
+#include "llvm/Analysis/MemoryLocation.h"
+#include "llvm/Analysis/TargetLibraryInfo.h"
+#include "llvm/IR/Function.h"
+#include "llvm/IR/Instruction.h"
+#include "llvm/IR/Instructions.h"
+#include "llvm/Support/raw_ostream.h"
+#include "llvm/TargetParser/Triple.h"
+#include "llvm/Transforms/Utils/Cloning.h"
+#include "llvm/Analysis/TypeBasedAliasAnalysis.h"
+
+typedef std::vector<std::pair<const WitnessAccess*, const WitnessAccess*>> WitnessPairType;
+
+bool noAlias(llvm::AAResults &aa, const llvm::Instruction *a, const llvm::Instruction *b) {
+    auto locA = llvm::MemoryLocation::getOrNone(a);
+    auto locB = llvm::MemoryLocation::getOrNone(b);
+    return locA && locB && aa.alias(*locA, *locB) == llvm::AliasResult::NoAlias;
+}
+
+std::string at(const llvm::Instruction *instr) {
+    if (!instr)
+        return "";
+
+    std::string loc = llvm::Function::dropLLVMManglingEscape(instr->getFunction()->getName()).str();
+    if (size_t c = loc.find(".clone"); c != std::string::npos)
+        loc = loc.substr(0, c);
+    if (auto &d = instr->getDebugLoc())
+        loc += ":" + std::to_string(d.getLine());
+    return loc;
+}
+
+std::string getObjectName(const PtsObj &o) {
+    if (auto *instr = llvm::dyn_cast<llvm::Instruction>(o.site)) {
+        std::string n = at(instr);
+        if (auto *c = llvm::dyn_cast<llvm::CallBase>(instr)) {
+            if (auto *f = c->getCalledFunction()) {
+                n = f->getName().str() + " at " + n;
+            }
+            if (llvm::isa<llvm::AllocaInst>(instr))
+                n = "local at " + n;
+            return n;
+        }
+    }
+    return o.site->getName().str();
+}
+
+const std::string& AnalysisRun::getCauseOf(HeapTypes &heap, uint32_t l) {
+    auto it = _causes.find(l);
+    if (it == _causes.end())
+        it = _causes.emplace(l, getDegradeCause(heap, l)).first;
+    return it->second;
+}
+
+std::string AnalysisRun::getDegradeCause(HeapTypes &heap, uint32_t l) {
+    uint32_t o = _pta->locs[l].objectId;
+    const PtsObj &obj = _pta->objs[o];
+
+    if (obj.kind == ObjectKind::UNIVERSAL)
+        return "collapsed into universal object.";
+
+    if (auto *c = llvm::dyn_cast_or_null<llvm::CallBase>(obj.site)) {
+        if (auto *f = c->getCalledFunction(); f && f->isDeclaration() && !_index->isAllocator(*f))
+            return "memory returned by " + f->getName().str() + " is not tracked by library model.";
+    }
+
+    std::string cause = "memory of several types on one location of " + getObjectName(obj);
+    return cause;
+}
+
+void AnalysisRun::classify(Finding &f) {
+    if (f.accesses.size() < 2) {
+        llvm::errs() << "f.accesses < 2\n";
+        return;
+    }
+
+    HeapTypes heap(_p->m->getDataLayout());
+    llvm::TargetLibraryInfoImpl tlii(llvm::Triple(_p->m->getTargetTriple()));
+    llvm::TargetLibraryInfo tli(tlii);
+    llvm::AAResults aa(tli);
+    llvm::TypeBasedAAResult tbaa(false);
+    aa.addAAResult(tbaa);
+
+    WitnessPairType pairs;
+    if (f.type == FindingType::RACE) {
+        pairs.push_back({&f.accesses[0], &f.accesses[1]});
+    } else {
+        const WitnessAccess *remote = nullptr;
+        for (const WitnessAccess &a : f.accesses) {
+            if (a.role == AccessRole::REMOTE)
+                remote = &a;
+        }
+
+        if (!remote) {
+            llvm::errs() << "!remote\n";
+            return;
+        }
+
+        for (const WitnessAccess &a : f.accesses) {
+            if (&a != remote)
+                pairs.push_back({&a, remote});
+        }
+    }
+
+    // refuted is best proven by noalias
+    bool refuted = true;
+    for (auto &[a, b] : pairs) {
+        refuted = refuted && noAlias(
+            aa,
+            _p->getInstructions()[a->instr],
+            _p->getInstructions()[b->instr]
+        );
+    }
+
+    llvm::errs() << "refuted = " << refuted << "\n";
+
+    if (refuted) {
+        llvm::errs() << "refuted\n";
+        f.triage = Triage::REFUTED;
+        return;
+    }
+
+    // next would be the locs they meet on:
+    std::vector<uint32_t> shared;
+    for (auto &[a, b] : pairs) {
+        for (uint32_t l : a->locations)
+            if (llvm::is_contained(b->locations, l) && !llvm::is_contained(shared, l))
+                shared.push_back(l);
+    }
+
+    std::sort(shared.begin(), shared.end());
+    for (uint32_t l : shared) {
+        if (getCauseOf(heap, l).empty()) {
+            f.triage = Triage::REPORTED;
+            f.locId = l;
+            llvm::errs() << "reported\n";
+            return;
+        }
+    }
+
+    if (shared.empty()) {
+        f.locKey = "?";
+        return;
+    }
+
+    // otherwise, we'll say approx
+    f.triage = Triage::DEGRADED;
+
+    uint32_t front = shared.front();
+    f.cause = getCauseOf(heap, shared.front());
+    llvm::errs() << (unsigned int)f.triage << "\n";
+    llvm::errs() << f.cause << "\n";
+    llvm::errs() << "triage deg\n";
+}
+
+void AnalysisRun::classifyEvidence() {
+    if (_races.empty() && _atomicity.empty())
+        return;
+
+    for (Finding &f : _races)
+        classify(f);
+}

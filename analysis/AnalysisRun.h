@@ -17,6 +17,17 @@
 #include <memory>
 #include <vector>
 
+/*
+ * REPORTED: accesses meet on a location without degradation
+ * DEGRADED: meet on locations the analysis as a result of approximation
+ * REFUTED: TBAA tags show two accesses can't overlap
+*/
+enum class Triage : uint8_t {
+    REPORTED,
+    DEGRADED,
+    REFUTED,
+};
+
 enum class AccessRole : uint8_t {
     FIRST,
     SECOND,
@@ -81,6 +92,10 @@ struct Finding {
     llvm::SmallVector<uint32_t, 4> lockEdges;
     unsigned int cycles = 1;
     DeadlockType form = DeadlockType::CYCLE;
+    Triage triage = Triage::REPORTED;
+    std::string cause;
+    std::string locKey;
+    uint32_t locId = ~0u;
 };
 
 class AnalysisRun {
@@ -90,6 +105,11 @@ public:
     const std::vector<Finding> &races() const { return _races; }
     const std::vector<Finding> &atomicity() const { return _atomicity; }
     const std::vector<Finding> &deadlocks() const { return _deadlocks; }
+
+    void classifyEvidence();
+    void classify(Finding &f);
+    std::string getDegradeCause(HeapTypes &heap, uint32_t l);
+    const std::string& getCauseOf(HeapTypes &heap, uint32_t l);
 
     llvm::SmallVector<HeldLock, 2> heldLocks(uint32_t instr) const;
     WitnessAccess lockWitness(uint32_t instr, AccessRole role, uint32_t step, uint32_t lock, uint32_t thread) const;
@@ -138,6 +158,8 @@ private:
     std::vector<Finding> _races;
     std::vector<Finding> _atomicity;
     std::vector<Finding> _deadlocks;
+
+    std::map<uint32_t, std::string> _causes;
 
     llvm::DenseMap<uint32_t, const Access*> _accessAt;
     llvm::BitVector _unmodeled;

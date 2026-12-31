@@ -53,6 +53,7 @@ set(SOURCES
     graph/export/BoltSink.cxx
     graph/export/BoltTransport.cxx
     andersen/HeapTypes.cxx
+    analysis/Evidence.cxx
 )
 
 # TODO: check if theres an actual find for this
