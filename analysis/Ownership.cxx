@@ -257,6 +257,7 @@ void Ownership::analyzeFunction(const llvm::Function &f) {
     _containers.clear();
     _merge.clear();
     _unlink.clear();
+    _deep.clear();
 
     for (const llvm::Instruction &instr : llvm::instructions(f))
         if (instr.getType()->isPointerTy())
