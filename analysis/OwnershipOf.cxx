@@ -84,6 +84,7 @@ const llvm::Value* Ownership::getLocalSlot(const llvm::LoadInst &load,
         const llvm::Value *root = getRootOf(x, depth+1);
         if (!root)
             return nullptr;
+        _merge.push_back({&load, root});
     }
 
     return stored.empty() ? nullptr : &load;
@@ -136,6 +137,7 @@ const llvm::Value* Ownership::getRootOf(const llvm::Value *v, unsigned int depth
                 all = false;
                 break;
             }
+            _merge.push_back({v, rt});
         }
         root = all ? v : nullptr;
     }

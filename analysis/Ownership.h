@@ -62,8 +62,9 @@ private:
 
     llvm::DenseMap<const llvm::Value*, llvm::SmallVector<const llvm::Instruction*, 4>> _published;
     llvm::DenseMap<const llvm::Value*, llvm::SmallVector<const llvm::Instruction*, 4>> _slotWrites;
-
     llvm::DenseMap<const llvm::Value*, llvm::SmallVector<const llvm::Value*, 2>> _containers;
+
+    llvm::SmallVector<std::pair<const llvm::Value*, const llvm::Value*>, 16> _merge;
 
     llvm::BitVector _owned;
 };

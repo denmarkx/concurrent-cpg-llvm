@@ -179,6 +179,7 @@ void Ownership::analyzeFunction(const llvm::Function &f) {
     _parent.clear();
     _slotWrites.clear();
     _containers.clear();
+    _merge.clear();
 
     for (const llvm::Instruction &instr : llvm::instructions(f))
         if (instr.getType()->isPointerTy())
@@ -187,6 +188,13 @@ void Ownership::analyzeFunction(const llvm::Function &f) {
     for (const llvm::Argument &arg : f.args()) {
         if (arg.getType()->isPointerTy())
             getRootOf(&arg);
+    }
+
+    for (const auto &[a, b] : _merge) {
+        const llvm::Value *aGrp = getGroupOf(a);
+        const llvm::Value *bGrp = getGroupOf(b);
+        if (aGrp != bGrp)
+            _parent[aGrp] = bGrp;
     }
 
     // Object of each grp of roots. PTA is used here for things like std::ref
