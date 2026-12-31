@@ -328,3 +328,20 @@ const llvm::StoreInst* Ownership::getUnlinkOf(const llvm::LoadInst &load) {
 
     return nullptr;
 }
+
+const llvm::Argument* Ownership::getInnerParameter(const llvm::Value *root) {
+    // similar to other things in this class, this will cause a memory blowup
+    // if not capped, but perhaps there is an alternative?
+    for (unsigned int depth=0; depth < 16; depth++) {
+        auto d = _deep.find(root);
+        if (d == _deep.end())
+            return nullptr;
+
+        root = d->second;
+
+        if (auto *arg = llvm::dyn_cast<llvm::Argument>(root))
+            return arg;
+    }
+
+    return nullptr;
+}

@@ -75,6 +75,8 @@ void Ownership::run() {
         llvm::DenseSet<std::pair<const llvm::Function *, unsigned int>> publishing;
         llvm::DenseMap<const llvm::Argument*, bool> paramValid;
         llvm::DenseMap<const llvm::Argument*, bool> paramDeep;
+        llvm::DenseMap<const llvm::Function*, unsigned int> newReturns;
+        llvm::DenseMap<const llvm::Function*, unsigned int> newInner;
 
         for (const FunctionInfo &fi : _p.getFunctions()) {
             const llvm::Function &f = *fi.f;
@@ -104,6 +106,48 @@ void Ownership::run() {
                     publishing.insert({&f, arg.getArgNo()});
             }
 
+            // parameter may be returned?
+            if (f.getReturnType()->isPointerTy()) {
+                // first, regular params
+                std::optional<unsigned int> idx;
+                bool single = true;
+
+                for (const llvm::BasicBlock &bb : f) {
+                    if (auto *ret = llvm::dyn_cast<llvm::ReturnInst>(bb.getTerminator()); ret && ret->getReturnValue()) {
+                        // get root of retval:
+                        const llvm::Value *retRoot;
+                        auto *arg = llvm::dyn_cast_or_null<llvm::Argument>(retRoot);
+                        if (!arg || (idx && *idx != arg->getArgNo()))
+                            single = false;
+                        else
+                            idx = arg->getArgNo();
+                    }
+                }
+
+                if (single && idx)
+                    newReturns[&f] = *idx;
+
+                // then inner params:
+                std::optional<unsigned int> innerIdx;
+                bool singleInner = true;
+
+                for (const llvm::BasicBlock &bb : f) {
+                    if (auto *ret = llvm::dyn_cast<llvm::ReturnInst>(bb.getTerminator()); ret && ret->getReturnValue()) {
+                        // get root of retval:
+                        const llvm::Value *retRoot;
+                        auto *arg = llvm::dyn_cast_or_null<llvm::Argument>(retRoot);
+                        if (!arg || (idx && *idx != arg->getArgNo()))
+                            singleInner = false;
+                        else
+                            innerIdx = arg->getArgNo();
+                    }
+                }
+
+                if (singleInner && innerIdx && !(single && idx)) {
+                    newInner[&f] = *innerIdx;
+                }
+            }
+
             for (const llvm::Argument *arg : added)
                 _parameters.erase(arg);
             analyzeFunction(f);
@@ -128,6 +172,7 @@ void Ownership::run() {
                             !llvm::isa<llvm::AllocaInst>(r) &&
                             !_deep.count(r) &&
                             !_slotWrites.count(r) &&
+                            !getInnerParameter(r) &&
                             isOwnedAt(v, ret);
                     }
                 }
@@ -186,7 +231,9 @@ void Ownership::run() {
         bool stable = returning.size() == _returning.size()
             && publishing.size() == _publishing.size()
             && deepOwned.size() == _deepParams.size()
-            && owned.size() == _parameters.size();
+            && owned.size() == _parameters.size()
+            && newReturns.size() == _returnsParam.size()
+            && newInner.size() == _returnsInside.size();
 
         for (const auto &x : publishing)
             stable = stable && _publishing.contains(x);
@@ -195,6 +242,8 @@ void Ownership::run() {
         _publishing = std::move(publishing);
         _parameters = std::move(owned);
         _deepParams = std::move(deepOwned);
+        _returnsParam = std::move(newReturns);
+        _returnsInside = std::move(newInner);
 
         // TODO: this is the fixpoint condition, but i need to read more on racerd
         // + what it references to see if there is a time complexity for this

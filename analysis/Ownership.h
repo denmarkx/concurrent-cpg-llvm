@@ -31,6 +31,7 @@ private:
     const llvm::Value* getRootOf(const llvm::Value *v, unsigned int depth=0);
     const llvm::Value* getLocalSlot(const llvm::LoadInst &load, const llvm::Value *slot, unsigned int depth=0);
     const llvm::StoreInst* getUnlinkOf(const llvm::LoadInst &load);
+    const llvm::Argument* getInnerParameter(const llvm::Value *root);
 
     std::pair<const llvm::Value*, int64_t> getCellOf(const llvm::Value *ptr);
     std::pair<const llvm::Value*, int64_t> cellOfAny(const llvm::Value *ptr);
@@ -59,6 +60,10 @@ private:
     llvm::DenseSet<const llvm::Function *> _returning;
     llvm::DenseSet<const llvm::Argument *> _parameters;
     llvm::DenseSet<const llvm::Argument *> _deepParams;
+
+    llvm::DenseMap<const llvm::Function*, unsigned int> _returnsParam;
+    llvm::DenseMap<const llvm::Function*, unsigned int> _returnsInside;
+
     llvm::DenseSet<std::pair<const llvm::Function *, unsigned int>> _publishing;
 
     llvm::DenseMap<const llvm::Value*, const llvm::Value*> _root;
