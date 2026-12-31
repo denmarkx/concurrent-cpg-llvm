@@ -16,6 +16,8 @@ struct RaceCandidate {
     uint32_t a;
     uint32_t b;
     uint32_t objId;
+    uint32_t accA = ~0u;
+    uint32_t accB = ~0u;
 };
 
 inline bool overlaps(const PointsToAnalysis &pta, const Access &a, const Access &b, uint32_t objId) {
@@ -97,6 +99,8 @@ inline std::vector<RaceCandidate> findRaces(const ProgramAnalysis &p, const Poin
                 }
 
                 RaceCandidate candidate{x, y, obj};
+                candidate.accA = a.instr <= b.instr ? idx[i] : idx[j];
+                candidate.accB = a.instr <= b.instr ? idx[j] : idx[i];
                 llvm::errs() << "new candidate\n";
                 llvm::errs() << "\tx = " << *p.getInstructions()[x] << "\n";
                 llvm::errs() << "\ty = " << *p.getInstructions()[y] << "\n";

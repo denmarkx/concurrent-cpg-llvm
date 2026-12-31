@@ -100,11 +100,11 @@ std::vector<Finding> AnalysisRun::computeRaces() const {
         const RaceCandidate &r = candidates[i];
         Finding f{FindingType::RACE, i};
 
-        f.flags = accessFlags(r.a, r.b, r.objId);
+        f.flags = accessFlags(r.a, r.b, r.objId, r.accA, r.accB);
         f.ffi = acrossBoundary({r.a, r.b});
         f.object = r.objId;
-        f.accesses.push_back(getWitness(r.a, AccessRole::FIRST));
-        f.accesses.push_back(getWitness(r.b, AccessRole::SECOND));
+        f.accesses.push_back(getWitness(r.a, AccessRole::FIRST, r.accA));
+        f.accesses.push_back(getWitness(r.b, AccessRole::SECOND, r.accB));
         addCrossings(f);
 
         std::string pa = position(r.a);
@@ -221,10 +221,10 @@ std::vector<Finding> AnalysisRun::computeDeadlocks() const {
     return out;
 }
 
-unsigned int AnalysisRun::accessFlags(uint32_t a, uint32_t b, uint32_t obj) const {
+unsigned int AnalysisRun::accessFlags(uint32_t a, uint32_t b, uint32_t obj, uint32_t accA, uint32_t accB) const {
     unsigned int flags = 0;
-    const Access *x = _accessAt.lookup(a);
-    const Access *y = _accessAt.lookup(b);
+    const Access *x = accA != ~0u ? &_ls->getAccesses()[accA] : _accessAt.lookup(a);
+    const Access *y = accB != ~0u ? &_ls->getAccesses()[accB] : _accessAt.lookup(b);
 
     if ((x && x->locations.count() > 1) || (y && y->locations.count() > 1))
         flags |= MAY_ALIAS;
@@ -270,9 +270,11 @@ bool AnalysisRun::acrossBoundary(llvm::ArrayRef<uint32_t> instrs) const {
     return langs.size() > 1;
 }
 
-WitnessAccess AnalysisRun::getWitness(uint32_t instr, AccessRole role) const {
+WitnessAccess AnalysisRun::getWitness(uint32_t instr, AccessRole role, uint32_t accIdx) const {
     WitnessAccess w{instr, role};
-    if (const Access *acc = _accessAt.lookup(instr)) {
+    
+    const Access *acc = accIdx != ~0u ? &_ls->getAccesses()[accIdx] : _accessAt.lookup(instr);
+    if (acc) {
         w.isWrite = acc->isWrite;
         w.atomic = acc->atomic;
         for (uint32_t l : acc->locations)

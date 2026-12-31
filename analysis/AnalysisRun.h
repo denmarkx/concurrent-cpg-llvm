@@ -116,10 +116,10 @@ private:
     std::vector<Finding> computeDeadlocks() const;
 
     std::string position(uint32_t instr) const;
-    unsigned int accessFlags(uint32_t a, uint32_t b, uint32_t obj) const;
+    unsigned int accessFlags(uint32_t a, uint32_t b, uint32_t obj, uint32_t accA=~0u, uint32_t accB=~0u) const;
     bool acrossBoundary(llvm::ArrayRef<uint32_t> instrs) const;
 
-    WitnessAccess getWitness(uint32_t instr, AccessRole role) const;
+    WitnessAccess getWitness(uint32_t instr, AccessRole role, uint32_t accIdx=~0u) const;
 
 private:
     std::unique_ptr<ProgramAnalysis> _p;
