@@ -5,8 +5,10 @@
 #include "llvm/Analysis/MemoryLocation.h"
 #include "llvm/Analysis/TargetLibraryInfo.h"
 #include "llvm/IR/Function.h"
+#include "llvm/IR/GlobalValue.h"
 #include "llvm/IR/Instruction.h"
 #include "llvm/IR/Instructions.h"
+#include "llvm/Support/Casting.h"
 #include "llvm/Support/raw_ostream.h"
 #include "llvm/TargetParser/Triple.h"
 #include "llvm/Transforms/Utils/Cloning.h"
@@ -67,6 +69,27 @@ std::string AnalysisRun::getDegradeCause(HeapTypes &heap, uint32_t l) {
     }
 
     std::string cause = "memory of several types on one location of " + getObjectName(obj);
+    llvm::Type *layout = nullptr;
+
+    if (auto *g = llvm::dyn_cast_or_null<llvm::GlobalVariable>(obj.site))
+        layout = g->getValueType();
+    else if (auto *a = llvm::dyn_cast_or_null<llvm::AllocaInst>(obj.site))
+        layout = a->getAllocatedType();
+    else if (llvm::isa_and_nonnull<llvm::CallBase>(obj.site)) {
+        if (const HeapLayout *hl = heap.layoutOf(obj.site)) {
+            layout = hl->type;
+        }
+    }
+
+    if (auto *arr = llvm::dyn_cast_or_null<llvm::ArrayType>(layout); arr && obj.stride)
+        layout = arr->getElementType();
+
+    bool elements = layout && obj.stride && _p->m->getDataLayout().getTypeAllocSize(layout) == obj.stride;
+    if (elements) {
+        cause += " (one location for all its elements)";
+    } else if (llvm::isa_and_nonnull<llvm::CallBase>(obj.site) && !heap.layoutOf(obj.site)) {
+        cause += ": one allocation used as several types";
+    }
     return cause;
 }
 
