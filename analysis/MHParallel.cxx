@@ -93,7 +93,7 @@ bool MHParallel::mhp(uint32_t a, uint32_t b) const {
 }
 
 uint32_t MHParallel::getChildOnPath(uint32_t a, uint32_t b) const {
-    const auto threads = _tr.getAllThreads();
+    const auto &threads = _tr.getAllThreads();
     uint32_t x = b;
 
     while (threads[x].parent != a) {
@@ -110,6 +110,13 @@ bool MHParallel::overlapsChild(uint32_t instrId, uint32_t child) const {
 }
 
 bool MHParallel::hasJoinedBeforeSpawn(uint32_t a, uint32_t b) const {
+    auto [it, fresh] = _joinedBeforeSpawn.try_emplace({a, b}, false);
+    if (fresh)
+        it->second = joinedBeforeSpawn(a, b);
+    return it->second;
+}
+
+bool MHParallel::joinedBeforeSpawn(uint32_t a, uint32_t b) const {
     const Thread &ta = _tr.getAllThreads()[a];
     const Thread &tb = _tr.getAllThreads()[b];
     if (!ta.isJoined())

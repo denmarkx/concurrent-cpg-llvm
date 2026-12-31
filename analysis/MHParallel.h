@@ -4,7 +4,9 @@
 #include "analysis/ThreadResolver.h"
 #include "andersen/PointsToAnalysis.h"
 #include "program/ProgramAnalysis.h"
+#include "llvm/ADT/DenseMap.h"
 #include "llvm/ADT/SparseBitVector.h"
+#include <utility>
 
 class MHParallel {
 public:
@@ -18,6 +20,7 @@ public:
 private:
     bool overlapsChild(uint32_t instrId, uint32_t child) const;
     bool hasJoinedBeforeSpawn(uint32_t a, uint32_t b) const;
+    bool joinedBeforeSpawn(uint32_t a, uint32_t b) const;
     uint32_t getChildOnPath(uint32_t a, uint32_t b) const;
 
 private:
@@ -28,4 +31,6 @@ private:
 
     std::vector<llvm::SparseBitVector<>> _reach;
     std::vector<llvm::SparseBitVector<>> _regions;
+
+    mutable llvm::DenseMap<std::pair<uint32_t, uint32_t>, bool> _joinedBeforeSpawn;
 };
