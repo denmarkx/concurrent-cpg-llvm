@@ -69,6 +69,14 @@ const llvm::Value* Ownership::getLocalSlot(const llvm::LoadInst &load,
                 work.push_back(u);
                 continue;
             }
+
+            if (auto *intrinsic = llvm::dyn_cast<llvm::IntrinsicInst>(u); intrinsic &&
+                    intrinsic->isLifetimeStartOrEnd())
+                continue;
+
+            if (llvm::isa<llvm::DbgInfoIntrinsic>(u))
+                continue;
+
             return nullptr;
         }
     }
