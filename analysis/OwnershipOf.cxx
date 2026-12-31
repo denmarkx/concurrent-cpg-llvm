@@ -5,6 +5,7 @@
 #include "llvm/ADT/SmallVector.h"
 #include "llvm/ADT/SparseBitVector.h"
 #include "llvm/Analysis/ValueTracking.h"
+#include "llvm/IR/Constants.h"
 #include "llvm/IR/DataLayout.h"
 #include "llvm/IR/Function.h"
 #include "llvm/IR/InstrTypes.h"
@@ -107,9 +108,36 @@ const llvm::Value* Ownership::getRootOf(const llvm::Value *v, unsigned int depth
 
     } else if (auto *load = llvm::dyn_cast<llvm::LoadInst>(v)) {
         const llvm::Value *obj = llvm::getUnderlyingObject(load->getPointerOperand());
-        // TODO: check if byval then check if local slot (need to review llvm hsemantics here)
+
+        if (llvm::isa<llvm::AllocaInst>(obj) || 
+            (llvm::isa<llvm::Argument>(obj) && llvm::cast<llvm::Argument>(obj)->hasByValAttr())) {
+            root = getLocalSlot(*load, obj, depth);
+        }
+
     } else if (llvm::isa<llvm::PHINode>(v) || llvm::isa<llvm::SelectInst>(v)) {
-        // TODO: resolve loop back edge..
+        _root[v] = v;
+        llvm::SmallVector<const llvm::Value*, 4> in;
+
+        if (auto *phi = llvm::dyn_cast<llvm::PHINode>(v))
+            in.append(phi->incoming_values().begin(), phi->incoming_values().end());
+        else
+            in = {
+                llvm::cast<llvm::SelectInst>(v)->getTrueValue(),
+                llvm::cast<llvm::SelectInst>(v)->getFalseValue(),
+            };
+
+        bool all = true;
+        for (const llvm::Value *x : in) {
+            if (llvm::isa<llvm::ConstantPointerNull>(x->stripPointerCasts()))
+                continue;
+
+            const llvm::Value *rt = getRootOf(x, depth+1);
+            if (!rt) {
+                all = false;
+                break;
+            }
+        }
+        root = all ? v : nullptr;
     }
 
     _root[v] = root;
