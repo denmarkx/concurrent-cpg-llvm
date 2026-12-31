@@ -160,6 +160,7 @@ private:
     std::vector<Finding> _deadlocks;
 
     std::map<uint32_t, std::string> _causes;
+    std::set<uint32_t> _conflicting;
 
     llvm::DenseMap<uint32_t, const Access*> _accessAt;
     llvm::BitVector _unmodeled;

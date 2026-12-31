@@ -8,6 +8,8 @@
 #include "llvm/IR/GlobalValue.h"
 #include "llvm/IR/Instruction.h"
 #include "llvm/IR/Instructions.h"
+#include "llvm/IR/LLVMContext.h"
+#include "llvm/IR/Metadata.h"
 #include "llvm/Support/Casting.h"
 #include "llvm/Support/raw_ostream.h"
 #include "llvm/TargetParser/Triple.h"
@@ -68,6 +70,9 @@ std::string AnalysisRun::getDegradeCause(HeapTypes &heap, uint32_t l) {
             return "memory returned by " + f->getName().str() + " is not tracked by library model.";
     }
 
+    if (!_conflicting.count(l))
+        return "";
+
     std::string cause = "memory of several types on one location of " + getObjectName(obj);
     llvm::Type *layout = nullptr;
 
@@ -105,6 +110,40 @@ void AnalysisRun::classify(Finding &f) {
     llvm::AAResults aa(tli);
     llvm::TypeBasedAAResult tbaa(false);
     aa.addAAResult(tbaa);
+
+    // identify locations whose accesses carry tags that cant alias
+    std::map<uint32_t, std::map<const llvm::MDNode*, const llvm::Instruction*>> tagsAt;
+    for (const Access &acc : _ls->getAccesses().all()) {
+        const llvm::Instruction *instr = _p->getInstructions()[acc.instr];
+        const llvm::MDNode *t = instr->getMetadata(llvm::LLVMContext::MD_tbaa);
+        
+        if (!t || !llvm::MemoryLocation::getOrNone(instr))
+            continue;
+
+        for (uint32_t l : acc.locations)
+            tagsAt[l].try_emplace(t, instr);
+    }
+
+    // now we can populate conflicting
+    for (auto &[l, tags] : tagsAt) {
+        if (tags.size() < 2)
+            continue;
+
+        std::vector<const llvm::Instruction*> reps;
+        for (auto &[t, i] : tags) {
+            reps.push_back(i);
+        }
+
+        bool found = false;
+        for (size_t x=0; x < reps.size() && !found; x++) {
+            for (size_t y=x+1; y < reps.size() && !found; y++) {
+                found = noAlias(aa, reps[x], reps[y]);
+            }
+        }
+
+        if (found)
+            _conflicting.insert(l);
+    }
 
     WitnessPairType pairs;
     if (f.type == FindingType::RACE) {
@@ -183,5 +222,8 @@ void AnalysisRun::classifyEvidence() {
         return;
 
     for (Finding &f : _races)
+        classify(f);
+
+    for (Finding &f : _atomicity)
         classify(f);
 }
