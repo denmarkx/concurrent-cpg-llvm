@@ -143,3 +143,23 @@ void Ownership::addAliased(const llvm::Value *v, llvm::DenseMap<const llvm::Valu
             out.push_back(grp);
     }
 }
+
+/*
+ * Populates out (and seen) of where instances of a group of roots are published.
+*/
+void Ownership::getPublicationsOf(const llvm::Value *v, llvm::SmallVectorImpl<const llvm::Instruction *> &out,
+    llvm::SmallPtrSetImpl<const llvm::Value*> &seen) const {
+
+    if (!seen.insert(v).second)
+        return;
+
+    if (auto it = _published.find(v); it != _published.end()) {
+        out.append(it->second.begin(), it->second.end());
+    }
+
+    if (auto it = _containers.find(v); it != _containers.end()) {
+        for (const llvm::Value *c : it->second) {
+            getPublicationsOf(getGroupOf(c), out, seen);
+        }
+    }
+}

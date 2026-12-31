@@ -35,6 +35,9 @@ private:
     const llvm::Value* getGroupOf(const llvm::Value *root) const;
     const llvm::SparseBitVector<> getObjectsOf(const llvm::Value *v) const;
 
+    void getPublicationsOf(const llvm::Value *v, llvm::SmallVectorImpl<const llvm::Instruction *> &out,
+        llvm::SmallPtrSetImpl<const llvm::Value*> &seen) const;
+
     void addAliased(const llvm::Value *v, llvm::DenseMap<const llvm::Value*, llvm::SparseBitVector<>> &objs, llvm::SmallVectorImpl<const llvm::Value*> &out);
 
 private:

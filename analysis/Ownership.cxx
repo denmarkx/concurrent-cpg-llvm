@@ -55,6 +55,25 @@ void Ownership::run() {
             }
             analyzeFunction(f);
 
+            for (const llvm::Argument &arg : f.args()) {
+                if (!arg.getType()->isPointerTy())
+                    continue;
+
+                llvm::SmallVector<const llvm::Instruction*, 8> published;
+                llvm::SmallPtrSet<const llvm::Value*, 8> seen;
+
+                if (const llvm::Value *root = getRootOf(&arg)) {
+                    getPublicationsOf(getGroupOf(root), published, seen);
+                }
+
+                if (!published.empty())
+                    publishing.insert({&f, arg.getArgNo()});
+            }
+
+            for (const llvm::Argument *arg : added)
+                _parameters.erase(arg);
+            analyzeFunction(f);
+
             // returns:
             if (_returning.contains(&f)) {
                 bool all = true;
@@ -73,13 +92,27 @@ void Ownership::run() {
                         all = all && r &&
                             !llvm::isa<llvm::Argument>(r) &&
                             !llvm::isa<llvm::AllocaInst>(r);
-
-                        if (any && all)
-                            returning.insert(&f);
                     }
                 }
+
+                if (any && all)
+                    returning.insert(&f);
             }
         }
+
+        bool stable = returning.size() == _returning.size() &&
+            publishing.size() == _publishing.size();
+
+        for (const auto &x : publishing)
+            stable = stable && _publishing.contains(x);
+        _returning = std::move(returning);
+        _publishing = std::move(publishing);
+
+        // TODO: this is the fixpoint condition, but i need to read more on racerd
+        // + what it references to see if there is a time complexity for this
+        // and if they can guarantee termination
+        if (stable)
+            break;
     }
 }
 
