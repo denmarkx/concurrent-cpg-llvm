@@ -115,7 +115,7 @@ void Ownership::run() {
                 for (const llvm::BasicBlock &bb : f) {
                     if (auto *ret = llvm::dyn_cast<llvm::ReturnInst>(bb.getTerminator()); ret && ret->getReturnValue()) {
                         // get root of retval:
-                        const llvm::Value *retRoot;
+                        const llvm::Value *retRoot = getRootOf(ret->getReturnValue());
                         auto *arg = llvm::dyn_cast_or_null<llvm::Argument>(retRoot);
                         if (!arg || (idx && *idx != arg->getArgNo()))
                             single = false;
@@ -134,7 +134,7 @@ void Ownership::run() {
                 for (const llvm::BasicBlock &bb : f) {
                     if (auto *ret = llvm::dyn_cast<llvm::ReturnInst>(bb.getTerminator()); ret && ret->getReturnValue()) {
                         // get root of retval:
-                        const llvm::Value *retRoot;
+                        const llvm::Value *retRoot = getRootOf(ret->getReturnValue());
                         auto *arg = llvm::dyn_cast_or_null<llvm::Argument>(retRoot);
                         if (!arg || (idx && *idx != arg->getArgNo()))
                             singleInner = false;

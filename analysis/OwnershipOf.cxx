@@ -110,11 +110,23 @@ const llvm::Value* Ownership::getRootOf(const llvm::Value *v, unsigned int depth
     } else if (auto *a = llvm::dyn_cast<llvm::Argument>(v)) {
         root = _parameters.contains(a) ? a : nullptr;
     } else if (auto *cb = llvm::dyn_cast<llvm::CallBase>(v)) {
-        root = nullptr;
-
         const llvm::Function *func = cb->getCalledFunction();
-        if (func && (HeapContext::isLibcAllocator(func->getName()) || _returning.contains(func)))
-            root = cb;
+
+        auto same = func ? _returnsParam.find(func) : _returnsParam.end();
+        auto inner = func ? _returnsInside.find(func) : _returnsInside.end();
+
+        if (same != _returnsParam.end() && same->second < cb->arg_size()) {
+            root = getRootOf(cb->getArgOperand(same->second), depth+1);
+        } else if (inner != _returnsInside.end() && inner->second < cb->arg_size()) {
+            if (const llvm::Value *in = getRootOf(cb->getArgOperand(inner->second), depth+1)) {
+                _deep[cb] = in;
+                root = cb;
+            }
+        } else {
+            root = nullptr;
+            if (func && (HeapContext::isLibcAllocator(func->getName()) || _returning.contains(func)))
+                root = cb;
+        }
 
     } else if (auto *load = llvm::dyn_cast<llvm::LoadInst>(v)) {
         const llvm::Value *obj = llvm::getUnderlyingObject(load->getPointerOperand());
