@@ -137,7 +137,7 @@ void Ownership::analyzeFunction(const llvm::Function &f) {
                     _published[getGroupOf(rt)].push_back(st);
                 else if (getGroupOf(in) != getGroupOf(rt))
                     // container? but key is..what..
-                    llvm::errs() << "container\n";
+                    _containers[getGroupOf(rt)].push_back(in);
             }
         }
 
