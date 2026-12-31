@@ -6,6 +6,7 @@
 #include "program/OperationSummary.h"
 #include "program/ProgramAnalysis.h"
 #include "llvm/ADT/BitVector.h"
+#include "llvm/IR/Instructions.h"
 
 /*
  * Adopts the general idea of Blackshear et al.'s ownership model.
@@ -25,6 +26,12 @@ private:
     bool isOwnedAt(const llvm::Value *ptr, const llvm::Instruction *at);
 
     const llvm::Value* getRootOf(const llvm::Value *v, unsigned int depth=0);
+    const llvm::Value* getLocalSlot(const llvm::LoadInst &load, const llvm::Value *slot, unsigned int depth=0);
+
+    std::pair<const llvm::Value*, int64_t> getCellOf(const llvm::Value *ptr);
+    std::pair<const llvm::Value*, int64_t> cellOfAny(const llvm::Value *ptr);
+
+    const llvm::Value* getGroupOf(const llvm::Value *root) const;
 
 private:
     const ProgramAnalysis &_p;
@@ -34,7 +41,14 @@ private:
     const OperationIndex &_s;
 
     llvm::DenseSet<const llvm::Function *> _returning;
+    llvm::DenseSet<const llvm::Argument *> _parameters;
     llvm::DenseSet<std::pair<const llvm::Function *, unsigned int>> _publishing;
+
+    llvm::DenseMap<const llvm::Value*, const llvm::Value*> _root;
+    llvm::DenseMap<const llvm::Value*, const llvm::Value*> _parent;
+
+    llvm::DenseMap<const llvm::Value*, llvm::SmallVector<const llvm::Instruction*, 4>> _published;
+    llvm::DenseMap<const llvm::Value*, llvm::SmallVector<const llvm::Instruction*, 4>> _slotWrites;
 
     llvm::BitVector _owned;
 };

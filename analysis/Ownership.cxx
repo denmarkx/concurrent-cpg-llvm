@@ -1,8 +1,11 @@
 #include "Ownership.h"
+#include "program/OperationSummary.h"
 #include "program/ProgramAnalysis.h"
+#include "llvm/ADT/SmallVector.h"
 #include "llvm/Analysis/ValueTracking.h"
 #include "llvm/IR/Constants.h"
 #include "llvm/IR/Function.h"
+#include "llvm/IR/InstIterator.h"
 #include "llvm/IR/Instructions.h"
 #include "llvm/IR/Operator.h"
 
@@ -11,28 +14,11 @@ bool Ownership::isOwned(uint32_t instr) const {
 }
 
 bool Ownership::isOwnedAt(const llvm::Value *ptr, const llvm::Instruction *at) {
+    const llvm::Value *root = getRootOf(ptr);
+    if (!root || _root.lookup(root) != root)
+        return false;
+
     return true;
-}
-
-const llvm::Value* Ownership::getRootOf(const llvm::Value *v, unsigned int depth) {
-    v = v->stripPointerCasts();
-
-    const llvm::Value *root = nullptr;
-    if (auto *gep = llvm::dyn_cast<llvm::GEPOperator>(v)) {
-        root = getRootOf(gep->getPointerOperand(), depth+1);
-    } else if (llvm::isa<llvm::AllocaInst>(v)) {
-        root = v;
-    } else if (auto *a = llvm::dyn_cast<llvm::Argument>(v)) {
-        // TODO
-    } else if (auto *cb = llvm::dyn_cast<llvm::CallBase>(v)) {
-        // TODO
-    } else if (auto *load = llvm::dyn_cast<llvm::LoadInst>(v)) {
-        const llvm::Value *obj = llvm::getUnderlyingObject(load->getPointerOperand());
-        // TODO: check if byval then check if local slot (need to review llvm hsemantics here)
-    } else if (llvm::isa<llvm::PHINode>(v) || llvm::isa<llvm::SelectInst>(v)) {
-        // TODO: resolve loop back edge..
-    }
-    return root;
 }
 
 void Ownership::run() {
@@ -60,7 +46,12 @@ void Ownership::run() {
                 continue;
 
             // published parameters
-            // TODO:
+            llvm::SmallVector<const llvm::Argument*, 4> added;
+            for (const llvm::Argument &arg : f.args()) {
+                if (arg.getType()->isPointerTy() && _parameters.insert(&arg).second)
+                    added.push_back(&arg);
+            }
+            analyzeFunction(f);
 
             // returns:
             if (_returning.contains(&f)) {
@@ -83,6 +74,96 @@ void Ownership::run() {
 
                         if (any && all)
                             returning.insert(&f);
+                    }
+                }
+            }
+        }
+    }
+}
+
+/*
+ * Computes root() for every ptr, groups, loaded contents, cell, container, stores, etc.
+ *
+ * roots are published by:
+ * store root -> *q, where q without a root, then escapes into memory noone owns.
+ * store root -> *q, q with root of another grp and not publication, q's grp contains root's grp.
+ * call through ptr, anything can happen
+ * call to a spawn op, handed to another thread
+ * call to a defined func that publishes that param, _publishing
+ * call to a function that links root into an arg or result without a root
+ * ptrtoint; root as the stored value of only an rmw or cas
+*/
+void Ownership::analyzeFunction(const llvm::Function &f) {
+    _root.clear();
+    _published.clear();
+    _slotWrites.clear();
+
+    for (const llvm::Instruction &instr : llvm::instructions(f))
+        if (instr.getType()->isPointerTy())
+            getRootOf(&instr);
+
+    for (const llvm::Argument &arg : f.args()) {
+        if (arg.getType()->isPointerTy())
+            getRootOf(&arg);
+    }
+
+    for (const llvm::Instruction &i : llvm::instructions(f)) {
+        if (auto *st = llvm::dyn_cast<llvm::StoreInst>(&i)) {
+            const llvm::Value *val = st->getValueOperand();
+            if (!val->getType()->isPointerTy())
+                continue;
+
+            const llvm::Value *root = getRootOf(val);
+            const llvm::Value *in = getRootOf(st->getPointerOperand());
+            llvm::SmallVector<const llvm::Value*, 4> roots;
+
+            if (root)
+                roots.push_back(root);
+
+            for (const llvm::Value *rt : roots) {
+                if (!in)
+                    // stored into memory that nobody owns:
+                    _published[getGroupOf(rt)].push_back(st);
+                else if (getGroupOf(in) != getGroupOf(rt))
+                    // container? but key is..what..
+                    llvm::errs() << "container\n";
+            }
+        }
+
+        else if (auto *cb = llvm::dyn_cast<llvm::CallBase>(&i)) {
+            const llvm::Function *c = cb->getCalledFunction();
+            const Operation *op = c ? _s.lookup(*c) : nullptr;
+
+            for (unsigned int k=0; k < cb->arg_size(); k++) {
+                const llvm::Value *arg = cb->getArgOperand(k);
+                if (!arg->getType()->isPointerTy())
+                    continue;
+
+                const llvm::Value *root = getRootOf(arg);
+                llvm::SmallVector<const llvm::Value*, 4> roots;
+                if (root)
+                    roots.push_back(root);
+
+                if (roots.empty())
+                    continue;
+
+                bool publish = false;
+
+                // call through tpr.
+                if (!c)
+                    publish = true;
+                // call to a spawn op, handed to another thread
+                else if (op)
+                    publish = op->event == Event::THREAD_SPAWN;
+                // lib call, no ptr kept
+                else if (c->isDeclaration())
+                    publish = false;
+                else
+                    publish = _publishing.contains({c, k});
+
+                if (publish) {
+                    for (const llvm::Value *rt : roots) {
+                        _published[getGroupOf(rt)].push_back(cb);
                     }
                 }
             }

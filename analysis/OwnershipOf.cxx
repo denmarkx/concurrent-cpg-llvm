@@ -1,0 +1,123 @@
+#include "Ownership.h"
+#include "analysis/HeapContextClone.h"
+#include "llvm/ADT/APInt.h"
+#include "llvm/ADT/SmallVector.h"
+#include "llvm/Analysis/ValueTracking.h"
+#include "llvm/IR/DataLayout.h"
+#include "llvm/IR/Function.h"
+#include "llvm/IR/InstrTypes.h"
+#include "llvm/IR/Instructions.h"
+#include "llvm/IR/User.h"
+
+/*
+ * Base Ptr and constant offset
+*/
+std::pair<const llvm::Value*, int64_t> Ownership::getCellOf(const llvm::Value *ptr) {
+    const llvm::DataLayout &layout = _p.m->getDataLayout();
+    llvm::APInt offset(layout.getIndexTypeSizeInBits(ptr->getType()), 0);
+    const llvm::Value *base = ptr->stripAndAccumulateConstantOffsets(layout, offset, true);
+    return {base, offset.getSExtValue()};
+}
+
+std::pair<const llvm::Value*, int64_t> Ownership::cellOfAny(const llvm::Value *ptr) {
+    if (llvm::isa<Instruction>(ptr))
+        return getCellOf(ptr);
+    return {ptr->stripPointerCasts(), 0};
+}
+
+/*
+ * Returns a load from a local slot (merge of values stored to the cell)
+*/
+const llvm::Value* Ownership::getLocalSlot(const llvm::LoadInst &load, 
+        const llvm::Value *slot, unsigned int depth) {
+
+    if (!llvm::isa<llvm::AllocaInst>(slot))
+        return nullptr;
+
+    auto cell = cellOfAny(load.getPointerOperand());
+
+    llvm::SmallVector<const llvm::Value*, 8> work;
+    llvm::SmallVector<const llvm::Value*, 8> stored;
+    llvm::SmallPtrSet<const llvm::Value*, 8> seen;
+    work.push_back(slot);
+
+    while (!work.empty()) {
+        const llvm::Value *v = work.pop_back_val();
+        if (!seen.insert(v).second)
+            continue;
+
+        for (const llvm::User *u : v->users()) {
+            if (llvm::isa<llvm::LoadInst>(u))
+                continue;
+
+            if (auto *store = llvm::dyn_cast<llvm::StoreInst>(u)) {
+                if (store->getValueOperand() == v)
+                    return nullptr;
+
+                if (cellOfAny(store->getPointerOperand()) == cell) {
+                    stored.push_back(store->getValueOperand());
+                    _slotWrites[&load].push_back(store);
+                }
+                continue;
+            }
+
+            if (llvm::isa<llvm::GetElementPtrInst>(u) || llvm::isa<llvm::CastInst>(u)) {
+                work.push_back(u);
+                continue;
+            }
+            return nullptr;
+        }
+    }
+
+    _root[&load] = &load;
+    for (const llvm::Value *x : stored) {
+        if (!x->getType()->isPointerTy())
+            return nullptr;
+
+        if (llvm::isa<llvm::ConstantPointerNull>(x->stripPointerCasts()))
+            continue;
+
+        const llvm::Value *root = getRootOf(x, depth+1);
+        if (!root)
+            return nullptr;
+    }
+
+    return stored.empty() ? nullptr : &load;
+}
+
+const llvm::Value* Ownership::getRootOf(const llvm::Value *v, unsigned int depth) {
+    v = v->stripPointerCasts();
+
+    const llvm::Value *root = nullptr;
+    if (auto *gep = llvm::dyn_cast<llvm::GEPOperator>(v)) {
+        root = getRootOf(gep->getPointerOperand(), depth+1);
+    } else if (llvm::isa<llvm::AllocaInst>(v)) {
+        root = v;
+    } else if (auto *a = llvm::dyn_cast<llvm::Argument>(v)) {
+        root = _parameters.contains(a) ? a : nullptr;
+    } else if (auto *cb = llvm::dyn_cast<llvm::CallBase>(v)) {
+        root = nullptr;
+
+        const llvm::Function *func = cb->getCalledFunction();
+        if (func && (HeapContext::isLibcAllocator(func->getName()) || _returning.contains(func)))
+            root = cb;
+
+    } else if (auto *load = llvm::dyn_cast<llvm::LoadInst>(v)) {
+        const llvm::Value *obj = llvm::getUnderlyingObject(load->getPointerOperand());
+        // TODO: check if byval then check if local slot (need to review llvm hsemantics here)
+    } else if (llvm::isa<llvm::PHINode>(v) || llvm::isa<llvm::SelectInst>(v)) {
+        // TODO: resolve loop back edge..
+    }
+
+    _root[v] = root;
+    return root;
+}
+
+const llvm::Value* Ownership::getGroupOf(const llvm::Value *root) const {
+    while (true) {
+        auto it = _parent.find(root);
+        if (it == _parent.end() || it->second == root)
+            return root;
+        root = it->second;
+    }
+}

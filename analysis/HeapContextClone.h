@@ -1,6 +1,7 @@
 #pragma once
 
 #include "program/OperationSummary.h"
+#include "llvm/ADT/StringRef.h"
 #include "llvm/Analysis/ValueTracking.h"
 #include "llvm/Transforms/Utils/ValueMapper.h"
 #include "llvm/Transforms/Utils/Cloning.h"
@@ -32,6 +33,10 @@ namespace HeapContext {
           return true;
       }
       return false;
+    }
+
+    static bool isLibcAllocator(llvm::StringRef str) {
+        return lookupName(libcAllocators, str.str().c_str());
     }
 
     inline void returnedSources(const llvm::Value *v, llvm::SmallPtrSetImpl<const llvm::Value *> &seen,

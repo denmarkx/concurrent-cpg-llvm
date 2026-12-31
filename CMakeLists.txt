@@ -55,6 +55,7 @@ set(SOURCES
     andersen/HeapTypes.cxx
     analysis/Evidence.cxx
     analysis/Ownership.cxx
+    analysis/OwnershipOf.cxx
 )
 
 # TODO: check if theres an actual find for this
