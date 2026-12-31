@@ -175,7 +175,7 @@ void Lockset::topDownAnalysis(const std::vector<uint32_t> &entries) {
         // every member starts with no lock held and every lock the component may tae.
         if (cg.isRecursive(scc[0])) {
             bool stable = false;
-            for (size_t i=0; i < 16; i++) {
+            for (size_t i=0; i < 16 && !stable; i++) {
                 stable = true;
 
                 for (uint32_t f : scc) {
@@ -202,21 +202,21 @@ void Lockset::topDownAnalysis(const std::vector<uint32_t> &entries) {
                     _entryState[f].may.s |= _summaries[f].mayAcquire;
                 }
             }
+        }
 
-            for (uint32_t f : scc) {
-                if (!_entryState[f].must.valid)
+        for (uint32_t f : scc) {
+            if (!_entryState[f].must.valid)
+                continue;
+            analyze(f, _entryState[f].must, _entryState[f].may);
+
+            // converge if cs is reachable:
+            for (const CallEdge &e : cg.edgesFrom(f)) {
+                if (e.viaPrimitive)
                     continue;
-                analyze(f, _entryState[f].must, _entryState[f].may);
 
-                // converge if cs is reachable:
-                for (const CallEdge &e : cg.edgesFrom(f)) {
-                    if (e.viaPrimitive)
-                        continue;
-
-                    auto st = _stateBeforeInstr.find(e.site);
-                    if (st != _stateBeforeInstr.end())
-                        converge(_entryState[e.callee], st->second.must, st->second.may);
-                }
+                auto st = _stateBeforeInstr.find(e.site);
+                if (st != _stateBeforeInstr.end())
+                    converge(_entryState[e.callee], st->second.must, st->second.may);
             }
         }
     }
