@@ -4,6 +4,7 @@
 #include "analysis/MHParallel.h"
 #include "analysis/MemoryModel.h"
 #include "analysis/MemoryModelRelations.h"
+#include "analysis/Ownership.h"
 #include "analysis/SyncModel.h"
 #include "analysis/ThreadResolver.h"
 #include "andersen/PointsToAnalysis.h"
@@ -127,6 +128,7 @@ public:
     const LockOrder& lockOrder() const { return *_lo; }
     const MayRelations& may() const { return *_may; }
     const std::vector<SyncEvent>& syncEvents() const { return _syncEvents; }
+    const Ownership& ownership() const { return *_ownership; }
 
 private:
     void populate();
@@ -151,6 +153,7 @@ private:
     std::unique_ptr<Lockset> _ls;
     std::unique_ptr<LockOrder> _lo;
     std::unique_ptr<MayRelations> _may;
+    std::unique_ptr<Ownership> _ownership;
 
     llvm::BitVector _shared;
     std::vector<SyncEvent> _syncEvents;

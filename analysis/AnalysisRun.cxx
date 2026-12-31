@@ -13,6 +13,7 @@
 #include "llvm/ADT/SmallVector.h"
 #include "llvm/ADT/SparseBitVector.h"
 #include "llvm/Analysis/CFG.h"
+#include <memory>
 
 AnalysisRun::AnalysisRun(llvm::Module &m) {
     _index = std::make_unique<OperationIndex>("profiles/posix");
@@ -48,6 +49,9 @@ AnalysisRun::AnalysisRun(llvm::Module &m) {
 
     _may = std::make_unique<MayRelations>(*_p, *_pta, *_threads, *_mm, _syncEvents, _ls->getAccesses());
     _may->run();
+
+    _ownership = std::make_unique<Ownership>(*_p, *_pta, *_ls, *_threads, *_index);
+    _ownership->run();
 
     populate();
 

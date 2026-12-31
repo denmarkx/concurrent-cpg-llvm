@@ -54,6 +54,7 @@ set(SOURCES
     graph/export/BoltTransport.cxx
     andersen/HeapTypes.cxx
     analysis/Evidence.cxx
+    analysis/Ownership.cxx
 )
 
 # TODO: check if theres an actual find for this
