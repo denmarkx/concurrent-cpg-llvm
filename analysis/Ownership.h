@@ -13,6 +13,10 @@
  * Adopts the general idea of Blackshear et al.'s ownership model.
 */
 class Ownership {
+#ifdef UNIT_TESTS
+    friend class OwnershipTest;
+#endif
+
 public:
     Ownership(const ProgramAnalysis &P, const PointsToAnalysis &PTA,
         const Lockset &LS, const ThreadResolver &TR, const OperationIndex &S) :
