@@ -171,6 +171,9 @@ void OperationIndex::loadOperations(std::filesystem::path path) {
             continue;
 
         NamePattern pattern(symbol);
+        if (pattern.invalid())
+            continue;
+
         if (!pattern.exact()) {
             _patternRows.push_back({std::move(pattern), summary});
             continue;
