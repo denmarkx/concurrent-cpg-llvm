@@ -2,19 +2,26 @@
 
 #include "llvm/ADT/StringRef.h"
 #include "llvm/ADT/StringSet.h"
+#include "llvm/Support/Regex.h"
 #include <string>
 #include <vector>
 
 class NamePattern {
 public:
     NamePattern(llvm::StringRef entry) : _text(entry.str()) {
-        llvm::StringRef s(_text);
-        _prefix = s.consume_back("*");
-        _literal = s.str();
+        size_t i = 0;
+        bool special = false;
+        std::string re = "^" + parse(entry, i, 0, special);
+
+        // special is just strs that use glob-like syntax
+        // which we convert to regex via parse
+        if (special) {
+            _re = std::make_shared<llvm::Regex>(re + "$");
+        }
     }
 
     bool matches(llvm::StringRef name) const {
-        return _prefix ? name.starts_with(_literal) : name == _literal;
+        return _re ? _re->match(name) : name == _literal;
     }
 
     size_t specificity() const {
@@ -22,13 +29,75 @@ public:
     }
 
     bool exact() const {
-        return !_prefix;
+        return !_re;
+    }
+
+private:
+    std::string parse(llvm::StringRef entry, size_t &i, int depth, bool &special) {
+        std::string out;
+
+        // lightly following Java's glob spec
+        while (i < entry.size()) {
+            char c = entry[i];
+            if (depth && (c == '}' || c == ','))
+                return out;
+            if (!depth && (c == '}' || c == ','))
+                return out;
+            i++;
+
+            if (c == '*') {
+                out += ".*";
+                special = true;
+                continue;
+            }
+
+            if (c == '{') { // {a,b} = a or b
+                special = true;
+                std::vector<std::string> alts;
+                bool empty = false;
+
+                while (true) {
+                    std::string alt = parse(entry, i, depth+1, special);
+                    if (alt.empty()) {
+                        empty = true;
+                    } else {
+                        alts.push_back(alt);
+                    }
+
+                    if (entry[i++] == '}')
+                        break; // comma will continue (see base case)
+                }
+
+                std::string g;
+
+                // turning {x,y} to x|y for regex 
+                for (size_t k=0; k < alts.size(); k++)
+                    g += (k ? "|": "") + alts[k];
+                if (!alts.empty())
+                    out += "(" + g + ")" + (empty ? "?" : "");
+                continue;
+            }
+
+            if (c == '\\' && i < entry.size())
+                c = entry[i++];
+
+            _literal += c;
+            if (!depth)
+                _specificity++;
+
+            out += llvm::Regex::escape(llvm::StringRef(&c, 1));
+        }
+
+        return out;
     }
 
 private:
     std::string _text;
     std::string _literal;
+    size_t _specificity = 0;
     bool _prefix = false;
+
+    std::shared_ptr<llvm::Regex> _re;
 };
 
 class NameSet {

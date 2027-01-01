@@ -1,1 +1,7 @@
 language: c
+allocators: [
+  "test",
+  "{hello,hi}",
+  "bye*",
+  "hello_{there,you}!"
+]

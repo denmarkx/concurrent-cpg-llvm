@@ -45,6 +45,21 @@ OperationIndex::OperationIndex(const std::string& profiles) {
     std::stable_sort(_patternRows.begin(), _patternRows.end(), [](const auto &a, const auto &b) {
         return a.first.specificity() > b.first.specificity();
     });
+
+    if (_allocators.matches("hi", ""))
+        llvm::errs() << "FOUND 1\n";
+    if (_allocators.matches("hello", ""))
+        llvm::errs() << "FOUND 2\n";
+    if (_allocators.matches("test", ""))
+        llvm::errs() << "FOUND 3\n";
+    if (_allocators.matches("byeefjiaoewafewgm", ""))
+        llvm::errs() << "FOUND 4\n";
+    if (_allocators.matches("hello_there!", ""))
+        llvm::errs() << "FOUND 5\n";
+    if (_allocators.matches("hello_you!", ""))
+        llvm::errs() << "FOUND 6\n";
+    if (_allocators.matches("est", ""))
+        llvm::errs() << "found 7???\n";
 }
 
 Profile OperationIndex::loadProfile(std::filesystem::path path) {
