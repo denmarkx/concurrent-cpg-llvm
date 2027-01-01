@@ -86,6 +86,15 @@ public:
         return llvm::cast<llvm::Instruction>(val(f, name));
     }
 
+    const llvm::Instruction *nthInstr(std::string f, unsigned int opCode, unsigned int n) const {
+        for (const llvm::Instruction &i : llvm::instructions(*fn(f))) {
+            if (i.getOpcode() == opCode && n-- == 0)
+                return &i;
+        }
+
+        return nullptr;
+    }
+
     void enter(std::string f) {
         own->analyzeFunction(*fn(f));
     }
@@ -175,10 +184,192 @@ static void test_root() {
 
 }
 
+static void test_groups() {
+    Fixture test(R"(
+        define i32 @main(i1 %c) {
+        entry:
+          %a = call ptr @malloc(i64 16)
+          %b = call ptr @malloc(i64 16)
+          %d = call ptr @malloc(i64 16)
+          %ph = select i1 %c, ptr %a, ptr %b
+          ret i32 0
+        }
+        )"
+    );
+
+    test.enter("main");
+
+    auto grp = [&](std::string n) {
+        return test.own->getGroupOf(test.val("main", n));
+    };
+
+    assert(grp("a") == grp("ph"));    
+    assert(grp("b") == grp("ph"));
+    assert(grp("d") != grp("ph"));
+
+    test.own->_parent[test.val("main", "d")] = test.val("main", "a");
+    assert(grp("d") == grp("a"));
+    assert(grp("d") == grp("b"));
+
+    // should be unchanged
+    test.own->_parent[test.val("main", "d")] = test.val("main", "a");
+    assert(grp("d") == grp("a"));
+    assert(grp("d") == grp("b"));
+
+}
+
+static void test_reaches() {
+    Fixture test(R"(
+        define i32 @main(i1 %c) {
+        entry:
+          %a = call ptr @malloc(i64 8)
+          store i8 1, ptr %a
+          br i1 %c, label %mid, label %end
+        mid:
+          %b = call ptr @malloc(i64 8)
+          br label %end
+        end:
+          store i8 2, ptr %a
+          br i1 %c, label %entry2, label %out
+        entry2:
+          br label %end
+        out:
+          ret i32 0
+        }
+        )"
+    );
+
+    const llvm::Instruction *s1 = test.nthInstr("main", llvm::Instruction::Store, 0);
+    const llvm::Instruction *s2 = test.nthInstr("main", llvm::Instruction::Store, 1);
+    const llvm::Instruction *b = test.instr("main", "b");
+
+    llvm::SmallPtrSet<const llvm::Instruction*, 4> none;
+    llvm::SmallPtrSet<const llvm::Instruction*, 4> onB;
+    onB.insert(b);
+
+    assert(test.own->reaches(s1, s2, none));
+    assert(test.own->reaches(s1, s2, onB));
+    assert(!test.own->reaches(s2, s1, none));
+    assert(test.own->reaches(s2, s2, none));
+}
+
+static void test_blockers() {
+    Fixture test(R"(
+        define i32 @main() {
+          %a = call ptr @malloc(i64 8)
+          %slot = alloca ptr
+          %x = call ptr @malloc(i64 8)
+          store ptr %x, ptr %slot
+          %y = load ptr, ptr %slot
+          store i8 1, ptr %y
+          ret i32 0
+        }
+    )");
+
+    test.enter("main");
+
+    llvm::SmallPtrSet<const llvm::Instruction*, 4> out;
+    test.own->getBlockersOf(test.val("main", "a"), out);
+    
+    assert(out.size() == 1);
+    assert(out.contains(test.instr("main", "a")));
+
+    out.clear();
+
+    const llvm::Value *rootOfY = test.own->getRootOf(test.val("main", "y"));
+    assert(rootOfY == test.val("main", "y")); // load from local holidng its root
+
+    test.own->getBlockersOf(rootOfY, out);
+
+    // slot load's next instance is made by the stores to that slot
+    assert(out.contains(test.nthInstr("main", llvm::Instruction::Store, 0)));
+}
+
+static void test_deque() {
+    // head ptr is just a global..just to keep it simple
+
+    Fixture test(R"(
+        @head = global ptr null
+        define i32 @main() {
+          %u = call i32 @pthread_mutex_lock(ptr @m)
+          %job = load ptr, ptr @head
+          %next = load ptr, ptr %job
+          store ptr %next, ptr @head
+          %v = call i32 @pthread_mutex_unlock(ptr @m)
+          %nolock = load ptr, ptr @head
+          store ptr null, ptr @head
+          call void @before()
+          ret i32 0
+        }
+
+        define internal void @before() {
+          %u = call i32 @pthread_mutex_lock(ptr @m)
+          store ptr null, ptr @head
+          %peek = load ptr, ptr @head
+          %v = call i32 @pthread_mutex_unlock(ptr @m)
+          ret void
+        }
+    )");
+
+    test.enter("main");
+
+    auto *job = llvm::cast<llvm::LoadInst>(test.instr("main", "job"));
+    auto *nolock = llvm::cast<llvm::LoadInst>(test.instr("main", "nolock"));
+    auto *peek = llvm::cast<llvm::LoadInst>(test.instr("before", "peek"));
+    auto *store0 = test.nthInstr("main", llvm::Instruction::Store, 0);
+
+    // so this is after job->next
+    // where we would do next = job->next;
+    // unlink would test if the link is actually there to begin with:
+    assert(test.own->getUnlinkOf(*job) == store0);
+
+    // then when we try to deref the head ptr after the lock it should be null
+    assert(test.own->getUnlinkOf(*nolock) == nullptr);
+
+    assert(test.own->getRootOf(job) == job);
+
+    test.enter("before");
+
+    // then in before fn: store to the cell under the same lock before load
+    assert(test.own->getUnlinkOf(*peek) == nullptr);
+}
+
+static void test_loop() {
+    Fixture test(R"(
+        define i32 @main(i1 %c) {
+        entry:
+          br label %loop
+        loop:
+          %a = call ptr @malloc(i64 8)
+          store i8 1, ptr %a
+          store ptr %a, ptr @g
+          store i8 2, ptr %a
+          br i1 %c, label %loop, label %out
+        out:
+          ret i32 0
+        }
+    )");
+
+    auto *store0 = test.nthInstr("main", llvm::Instruction::Store, 0);
+    auto *store2 = test.nthInstr("main", llvm::Instruction::Store, 2);
+
+    bool store0_owned = test.own->isOwned(test.p->getInstrId(store0));
+    bool store2_owned = test.own->isOwned(test.p->getInstrId(store2));
+
+    assert(store0_owned);
+    assert(!store2_owned);
+}
+
 };
 
 int main() {
     OwnershipTest::test_libc();
+    OwnershipTest::test_root();
+    OwnershipTest::test_groups();
+    OwnershipTest::test_reaches();
+    OwnershipTest::test_blockers();
+    OwnershipTest::test_deque();
+    OwnershipTest::test_loop();
     return 0;
 }
 
