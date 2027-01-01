@@ -27,6 +27,7 @@ private:
     void populateCellStores(const llvm::Function &f);
 
     bool isOwnedAt(const llvm::Value *ptr, const llvm::Instruction *at);
+    bool isContainedIn(const llvm::Value *grp, const llvm::Value *outer);
 
     const llvm::Value* getRootOf(const llvm::Value *v, unsigned int depth=0);
     const llvm::Value* getLocalSlot(const llvm::LoadInst &load, const llvm::Value *slot, unsigned int depth=0);
@@ -82,6 +83,9 @@ private:
     llvm::DenseMap<
         std::pair<const llvm::Value*, int64_t>,
         llvm::SmallVector<const llvm::StoreInst*, 2>> _cellStores;
+
+    llvm::DenseMap<const llvm::Function*, llvm::SmallVector<
+        std::pair<unsigned int, unsigned int>, 2>> _links;
 
     llvm::BitVector _owned;
 };

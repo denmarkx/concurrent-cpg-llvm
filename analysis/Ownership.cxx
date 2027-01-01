@@ -15,6 +15,23 @@ bool Ownership::isOwned(uint32_t instr) const {
     return instr < _owned.size() && _owned.test(instr);
 }
 
+bool Ownership::isContainedIn(const llvm::Value *grp, const llvm::Value *outer) {
+    llvm::SmallVector<const llvm::Value*, 8> work{grp};
+    llvm::SmallPtrSet<const llvm::Value*, 8> seen;
+
+    while (!work.empty()) {
+        const llvm::Value *c = getGroupOf(work.pop_back_val());
+        if (!seen.insert(c).second)
+            continue;
+        if (c == outer)
+            return true;
+        if (auto it = _containers.find(c); it != _containers.end())
+            work.append(it->second.begin(), it->second.end());
+    }
+
+    return false;
+}
+
 bool Ownership::isOwnedAt(const llvm::Value *ptr, const llvm::Instruction *at) {
     const llvm::Value *root = getRootOf(ptr);
     if (!root || _root.lookup(root) != root)
@@ -77,6 +94,7 @@ void Ownership::run() {
         llvm::DenseMap<const llvm::Argument*, bool> paramDeep;
         llvm::DenseMap<const llvm::Function*, unsigned int> newReturns;
         llvm::DenseMap<const llvm::Function*, unsigned int> newInner;
+        llvm::DenseMap<const llvm::Function *, llvm::SmallVector<std::pair<unsigned, unsigned>, 2>> newLinks;
 
         for (const FunctionInfo &fi : _p.getFunctions()) {
             const llvm::Function &f = *fi.f;
@@ -105,6 +123,44 @@ void Ownership::run() {
                 if (!published.empty())
                     publishing.insert({&f, arg.getArgNo()});
             }
+
+            // parameter -> parameter or into what it rets
+            llvm::SmallVector<std::pair<unsigned int, unsigned int>, 2> links;
+            for (const llvm::Argument &arg : f.args()) {
+                if (!arg.getType()->isPointerTy())
+                    continue;
+
+                const llvm::Value *root = getRootOf(&arg);
+                if (!root)
+                    continue;
+
+                // parameter -> parameter
+                for (const llvm::Argument &argB : f.args()) {
+                    if (&arg != &argB && argB.getType()->isPointerTy()) {
+                        if (const llvm::Value *rootB = getRootOf(&argB); rootB &&
+                                getGroupOf(root) != getGroupOf(rootB) &&
+                                isContainedIn(getGroupOf(root), getGroupOf(rootB))) {
+                            links.push_back({arg.getArgNo(), argB.getArgNo()});
+                        }
+                    }
+                }
+
+                // parameter -> ret
+                for (const llvm::BasicBlock &bb : f) {
+                    if (auto *ret = llvm::dyn_cast<llvm::ReturnInst>(bb.getTerminator()); ret 
+                            && ret->getReturnValue() && ret->getReturnValue()->getType()->isPointerTy()) {
+
+                        if (const llvm::Value *retRoot = getRootOf(ret->getReturnValue()); retRoot &&
+                                getGroupOf(root) != getGroupOf(retRoot) &&
+                                isContainedIn(getGroupOf(root), getGroupOf(retRoot))) {
+                            links.push_back({arg.getArgNo(), ~0u});
+                        }
+                    }
+                }
+            }
+
+            if (!links.empty())
+                newLinks[&f] = std::move(links);
 
             // parameter may be returned?
             if (f.getReturnType()->isPointerTy()) {
@@ -233,10 +289,17 @@ void Ownership::run() {
             && deepOwned.size() == _deepParams.size()
             && owned.size() == _parameters.size()
             && newReturns.size() == _returnsParam.size()
-            && newInner.size() == _returnsInside.size();
+            && newInner.size() == _returnsInside.size()
+            && newLinks.size() == _links.size();
+
+        for (const auto &[f, l] : newLinks) {
+            stable = stable && _links.count(f) && _links[f] == l;
+        }
+        llvm::errs() << "stable = " << stable << "\n";
 
         for (const auto &x : publishing)
             stable = stable && _publishing.contains(x);
+        llvm::errs() << "stable after publishing check " << stable << "\n";
 
         _returning = std::move(returning);
         _publishing = std::move(publishing);
@@ -244,6 +307,7 @@ void Ownership::run() {
         _deepParams = std::move(deepOwned);
         _returnsParam = std::move(newReturns);
         _returnsInside = std::move(newInner);
+        _links = std::move(newLinks);
 
         // TODO: this is the fixpoint condition, but i need to read more on racerd
         // + what it references to see if there is a time complexity for this
@@ -363,6 +427,31 @@ void Ownership::analyzeFunction(const llvm::Function &f) {
         else if (auto *cb = llvm::dyn_cast<llvm::CallBase>(&i)) {
             const llvm::Function *c = cb->getCalledFunction();
             const Operation *op = c ? _s.lookup(*c) : nullptr;
+
+            if (c) {
+                if (auto l = _links.find(c); l != _links.end()) {
+                    for (auto &[k, j] : l->second) {
+                        if (k >= cb->arg_size())
+                            continue;
+
+                        const llvm::Value *inner = getRootOf(cb->getArgOperand(k));
+                        if (!inner)
+                            continue;
+
+                        const llvm::Value *outer = nullptr;
+                        if (j == ~0u) {
+                            outer = getRootOf(cb);
+                        } else if (j < cb->arg_size()) {
+                            outer = getRootOf(cb->getArgOperand(j));
+                        }
+
+                        if (!outer)
+                            _published[getGroupOf(inner)].push_back(cb);
+                        else if (getGroupOf(outer) != getGroupOf(inner))
+                            _containers[getGroupOf(inner)].push_back(outer);
+                    }
+                }
+            }
 
             for (unsigned int k=0; k < cb->arg_size(); k++) {
                 const llvm::Value *arg = cb->getArgOperand(k);
