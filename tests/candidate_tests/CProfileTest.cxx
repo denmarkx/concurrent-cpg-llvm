@@ -32,7 +32,7 @@ int main(int argc, char **argv) {
     llvm::errs() << (_m != nullptr) << "\n";
 
     const ProgramAnalysis &p = loadFile(
-        "../tests/" + test_dir + "/" + program_file, index);
+        "../tests/candidate_tests/" + test_dir + "/" + program_file, index);
     promoteWrappers(index, p);
     PointsToAnalysis pta(p, index);
     pta.run();
@@ -56,7 +56,7 @@ int main(int argc, char **argv) {
     
     auto atomicity = findViolations(p, pta, ls.getAccesses(), mm, syncEvents, mhp, sharedObjs);
 
-    YAML::Node data = YAML::LoadFile("../tests/" + getResultFileFromTestDir(test_dir));
+    YAML::Node data = YAML::LoadFile("../tests/candidate_tests/" + getResultFileFromTestDir(test_dir));
     const auto &x = data[program_name];
     unsigned int numRaces = x["races"].as<unsigned int>();
     unsigned int numAtomicity = x["atomicity"].as<unsigned int>();

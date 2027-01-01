@@ -10,7 +10,7 @@
 
 int main() {
     OperationIndex index("../profiles/posix");
-    const ProgramAnalysis &p = loadFile("../tests/ir/memory_model.ll", index);
+    const ProgramAnalysis &p = loadFile("../tests/candidate_tests/ir/memory_model.ll", index);
     promoteWrappers(index, p);
     PointsToAnalysis pta(p, index);
     pta.run();

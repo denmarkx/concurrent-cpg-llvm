@@ -86,7 +86,7 @@ foreach(src ${TESTS})
     add_test(NAME ${name} COMMAND ${name})
 endforeach()
 
-add_executable(CProfileTest tests/CProfileTest.cxx)
+add_executable(CProfileTest tests/candidate_tests/CProfileTest.cxx)
 target_link_libraries(CProfileTest PRIVATE CCPG_A)
 
 set(PROG_TESTS
@@ -98,7 +98,7 @@ set(PROG_TESTS
 )
 
 foreach(TEST ${PROG_TESTS})
-    file(GLOB TEST_FILES CONFIGURE_DEPENDS tests/${TEST}/*.ll)
+    file(GLOB TEST_FILES CONFIGURE_DEPENDS tests/candidate_tests/${TEST}/*.ll)
     if (${TEST} STREQUAL "c")
         set(PROFILE "posix")
     elseif (${TEST} STREQUAL "rustPL")
