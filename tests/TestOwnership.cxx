@@ -1,3 +1,4 @@
+#include "llvm/IR/Instruction.h"
 #define UNIT_TESTS 1
 
 #include "analysis/Lockset.h"
@@ -93,6 +94,10 @@ public:
         }
 
         return nullptr;
+    }
+
+    const llvm::Argument *arg(std::string f, std::string name) const {
+        return llvm::cast<llvm::Argument>(val(f, name));
     }
 
     void enter(std::string f) {
@@ -360,6 +365,79 @@ static void test_loop() {
     assert(!store2_owned);
 }
 
+static void test_parameters() {
+    Fixture test(R"(
+        define internal void @keep(ptr %x) {
+          store i8 1, ptr %x
+          ret void
+        }
+
+        define internal void @mixed(ptr %x) {
+          store i8 2, ptr %x
+          ret void
+        }
+
+        define internal void @publish(ptr %x) {
+          store ptr %x, ptr @g
+          ret void
+        }
+
+        define internal void @taken(ptr %x) {
+          store i8 3, ptr %x
+          ret void
+        }
+
+        define internal ptr @worker(ptr %arg) {
+          store i8 4, ptr %arg
+          ret ptr null
+        }
+
+        define i32 @main() {
+          %a = call ptr @malloc(i64 8)
+          call void @keep(ptr %a)
+          
+          %b = call ptr @malloc(i64 8)
+          call void @mixed(ptr %b)
+          
+          %gl = load ptr, ptr @g
+          call void @mixed(ptr %gl)
+          
+          %c = call ptr @malloc(i64 8)
+          call void @publish(ptr %c)
+          
+          store i8 2, ptr %c
+          
+          %tid = alloca i64
+          %d = call ptr @malloc(i64 8)
+          
+          %r = call i32 @pthread_create(ptr %tid, ptr null, ptr @worker, ptr %d)
+          store i8 2, ptr %d
+          
+          store ptr @taken, ptr @g
+          ret i32 0
+        }
+    )");
+
+    auto isOwnedParam = [&](std::string f, std::string arg) {
+        return test.own->_parameters.contains(test.arg(f, arg));
+    };
+
+    assert(isOwnedParam("keep", "x"));
+    assert(!isOwnedParam("mixed", "x"));
+    assert(!isOwnedParam("taken", "x"));
+    assert(!isOwnedParam("worker", "arg"));
+
+    test.enter("main");
+    
+    const llvm::StoreInst *afterPublish = llvm::cast<llvm::StoreInst>(test.nthInstr("main", llvm::Instruction::Store, 0));
+    const llvm::StoreInst *afterSpawn = llvm::cast<llvm::StoreInst>(test.nthInstr("main", llvm::Instruction::Store, 1));
+    const llvm::StoreInst *keep = llvm::cast<llvm::StoreInst>(test.nthInstr("keep", llvm::Instruction::Store, 0));
+
+    assert(!test.own->isOwnedAt(afterPublish->getPointerOperand(), afterPublish));
+    assert(!test.own->isOwnedAt(afterSpawn->getPointerOperand(), afterSpawn));
+    assert(test.own->isOwned(test.p->getInstrId(keep)));
+}
+
 };
 
 int main() {
@@ -370,6 +448,6 @@ int main() {
     OwnershipTest::test_blockers();
     OwnershipTest::test_deque();
     OwnershipTest::test_loop();
+    OwnershipTest::test_parameters();
     return 0;
 }
-
