@@ -1,4 +1,5 @@
 #include "OperationSummary.h"
+#include "program/NamePattern.h"
 #include "program/OperationKey.h"
 #include "llvm/ADT/StringRef.h"
 #include "llvm/BinaryFormat/Dwarf.h"
@@ -11,6 +12,7 @@
 #include "llvm/IR/Instruction.h"
 #include "llvm/IR/Instructions.h"
 
+#include <algorithm>
 #include <optional>
 
 OperationIndex::OperationIndex(const std::string& profiles) {
@@ -22,9 +24,10 @@ OperationIndex::OperationIndex(const std::string& profiles) {
         Profile p = loadProfile(dir / "profile.yaml");
         loadOperations(dir / "operations.yaml");
 
+        _allocators.addAll(p.allocators);
+        _pures.addAll(p.pure);
+
         _inlines.insert(_inlines.end(), p.inlines.begin(), p.inlines.end());
-        _allocators.insert(p.allocators.begin(), p.allocators.end());
-        _pures.insert(p.pure.begin(), p.pure.end());
         
         for (const auto &[from, to] : p.rewrites) {
             auto re = std::make_unique<llvm::Regex>(from);
@@ -39,8 +42,8 @@ OperationIndex::OperationIndex(const std::string& profiles) {
         _profiles.push_back(std::move(p));
     }
 
-    llvm::sort(_prefixes, [](const Operation &a, const Operation &b) {
-        return a.symbol.size() > b.symbol.size();
+    std::stable_sort(_patternRows.begin(), _patternRows.end(), [](const auto &a, const auto &b) {
+        return a.first.specificity() > b.first.specificity();
     });
 }
 
@@ -152,9 +155,9 @@ void OperationIndex::loadOperations(std::filesystem::path path) {
         if (!valid)
             continue;
 
-        if (llvm::StringRef(symbol).ends_with("*")) {
-            summary.symbol = symbol.substr(0, symbol.size()-1);
-            _prefixes.push_back(summary);
+        NamePattern pattern(symbol);
+        if (!pattern.exact()) {
+            _patternRows.push_back({std::move(pattern), summary});
             continue;
         }
 
@@ -170,6 +173,10 @@ static llvm::StringRef getSymbolName(const llvm::Function &f) {
         symbol = symbol.take_until([](char c) { return c == '$'; });
     }
     return symbol;
+}
+
+bool OperationIndex::inSet(const NameSet &names, const llvm::Function &f) const {
+    return !names.empty() && names.matches(getSymbolName(f), getSymbolKey(f).key);
 }
 
 const Operation* OperationIndex::lookup(const llvm::Function &f) const {
@@ -300,9 +307,8 @@ std::string OperationIndex::getSymbolKey(llvm::StringRef symbol) const {
 }
 
 bool OperationIndex::isAllocator(const llvm::Function &f) const {
-    return _allocators.contains(getSymbolName(f).str()) ||
-        _allocators.contains(getSymbolKey(f).key);
-}
+    return inSet(_allocators, f)
+;}
 
 ClosureRule OperationIndex::getClosureRule(Language l) const {
     const Profile *p = getProfile(l);
@@ -310,9 +316,7 @@ ClosureRule OperationIndex::getClosureRule(Language l) const {
 }
 
 bool OperationIndex::isPure(const llvm::Function &f) const {
-    return f.isIntrinsic() || 
-        _pures.contains(getSymbolName(f).str()) ||
-        _pures.contains(getSymbolKey(f).key);
+    return f.isIntrinsic() || inSet(_allocators, f);
 }
 
 ExceptionPolicy OperationIndex::getExceptionPolicy(const llvm::Function &f) const {
@@ -331,11 +335,12 @@ Match OperationIndex::match(const llvm::Function &f) const {
     else if (auto it = _operations.find(key.key); it != _operations.end())
         m.row = &it->second;
     else
-        for (const Operation &op : _prefixes)
-            if (symbol.starts_with(op.symbol) || llvm::StringRef(key.key).starts_with(op.symbol)) {
+        for (const auto &[pattern, op] : _patternRows) {
+            if (pattern.matches(symbol) || pattern.matches(key.key)) { 
                 m.row = &op;
                 break;
             }
+        }
 
     // Row's entry is a closure..those may carry the closure's type
     // as a template arg (ie: spawn<F>)..

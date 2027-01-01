@@ -1,5 +1,6 @@
 #pragma once
 
+#include "program/NamePattern.h"
 #include "program/OperationKey.h"
 #include "program/ProgramAnalysis.h"
 #include "llvm/ADT/APInt.h"
@@ -168,6 +169,8 @@ private:
     std::optional<ArgRef> parseArg(const YAML::Node &v);
     Language getLanguageOfUnit(const llvm::Function &f) const;
 
+    bool inSet(const NameSet &names, const llvm::Function &f) const;
+
 private:
     inline std::optional<Role> role_from_str(llvm::StringRef str) {
         return llvm::StringSwitch<std::optional<Role>>(str)
@@ -207,12 +210,13 @@ private:
 
 private:
     llvm::StringMap<Operation> _operations;
-    std::vector<Operation> _prefixes;
     std::vector<Profile> _profiles;
     std::vector<std::pair<std::unique_ptr<llvm::Regex>, std::string>> _rewrites;
     std::vector<std::string> _inlines;
-    std::unordered_set<std::string> _allocators;
-    std::unordered_set<std::string> _pures;
+    std::vector<std::pair<NamePattern, Operation>> _patternRows;
+
+    NameSet _allocators;
+    NameSet _pures;
 
     mutable std::unordered_map<const llvm::Function*, DemangledKey> _keys;
     mutable llvm::DenseMap<const llvm::Function*, Language> _languages;
