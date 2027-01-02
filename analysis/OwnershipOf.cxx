@@ -241,19 +241,20 @@ void Ownership::getPublicationsOf(const llvm::Value *v, llvm::SmallVectorImpl<co
  * in the case of a cell (list->other), we also get the stores to that cell
  * which should already be cached at this point for the current function.
 */
-void Ownership::getBlockersOf(const llvm::Value *v, llvm::SmallPtrSetImpl<const llvm::Instruction *> &out,
-        unsigned int depth) const {
-    if (depth > 8)
-        return;
+void Ownership::getBlockersOf(const llvm::Value *v, llvm::SmallPtrSetImpl<const llvm::Instruction *> &out) const {
+    // walking up containers is acyclic, while is fine here.
+    llvm::SmallPtrSet<const llvm::Value*, 8> seen;
 
-    if (auto d = _deep.find(v); d != _deep.end()) {
+    while (seen.insert(v).second) {
+        auto d = _deep.find(v);
+        if (d == _deep.end())
+            break;
+
         auto cell = _cellKey.lookup(v);
         for (const llvm::StoreInst *st : _cellStores.lookup(cell)) {
             out.insert(st);
         }
-
-        getBlockersOf(d->second, out, depth+1);
-        return;
+        v = d->second;
     }
 
     if (auto wrt = _slotWrites.find(v); wrt != _slotWrites.end()) {
@@ -342,9 +343,9 @@ const llvm::StoreInst* Ownership::getUnlinkOf(const llvm::LoadInst &load) {
 }
 
 const llvm::Argument* Ownership::getInnerParameter(const llvm::Value *root) {
-    // similar to other things in this class, this will cause a memory blowup
-    // if not capped, but perhaps there is an alternative?
-    for (unsigned int depth=0; depth < 16; depth++) {
+    // chain -> container ->, this is acyclic
+    llvm::SmallPtrSet<const llvm::Value*, 8> seen;
+    while (seen.insert(root).second) {
         auto d = _deep.find(root);
         if (d == _deep.end())
             return nullptr;

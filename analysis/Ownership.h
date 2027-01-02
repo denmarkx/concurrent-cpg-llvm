@@ -47,8 +47,7 @@ private:
     void getPublicationsOf(const llvm::Value *v, llvm::SmallVectorImpl<const llvm::Instruction *> &out,
         llvm::SmallPtrSetImpl<const llvm::Value*> &seen) const;
 
-    void getBlockersOf(const llvm::Value *v, llvm::SmallPtrSetImpl<const llvm::Instruction *> &out,
-        unsigned int depth=0) const;
+    void getBlockersOf(const llvm::Value *v, llvm::SmallPtrSetImpl<const llvm::Instruction *> &out) const;
 
     bool reaches(const llvm::Instruction *from, const llvm::Instruction *to,
         const llvm::SmallPtrSetImpl<const llvm::Instruction *> &block) const;

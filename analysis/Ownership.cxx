@@ -295,11 +295,11 @@ void Ownership::run() {
         for (const auto &[f, l] : newLinks) {
             stable = stable && _links.count(f) && _links[f] == l;
         }
-        llvm::errs() << "stable = " << stable << "\n";
+        // llvm::errs() << "stable = " << stable << "\n";
 
         for (const auto &x : publishing)
             stable = stable && _publishing.contains(x);
-        llvm::errs() << "stable after publishing check " << stable << "\n";
+        // llvm::errs() << "stable after publishing check " << stable << "\n";
 
         _returning = std::move(returning);
         _publishing = std::move(publishing);

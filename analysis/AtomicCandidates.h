@@ -1,6 +1,7 @@
 #pragma once
 #include "analysis/Lockset.h"
 #include "analysis/MemoryModel.h"
+#include "analysis/Ownership.h"
 #include "analysis/SyncModel.h"
 #include "analysis/MHParallel.h"
 #include "andersen/PointsToAnalysis.h"
@@ -267,7 +268,8 @@ inline bool valid(bool w1, bool wx, bool w2) {
 }
 
 inline std::vector<AtomicCandidate> findViolations(const ProgramAnalysis &p, const PointsToAnalysis &pta, 
-    const Accesses &acc, const MemoryModel &mm, const std::vector<SyncEvent>& events, const MHParallel &mhp, const llvm::BitVector &shared) { 
+    const Accesses &acc, const MemoryModel &mm, const std::vector<SyncEvent>& events,
+    const MHParallel &mhp, const llvm::BitVector &shared, const Ownership *ownership = nullptr) { 
 
     std::vector<AtomicCandidate> out;
     llvm::DenseMap<uint32_t, const Access*> at;
@@ -287,12 +289,18 @@ inline std::vector<AtomicCandidate> findViolations(const ProgramAnalysis &p, con
         if (!shared.test(obj) || !byObject.count(obj))
             continue;
 
+        if (ownership && (ownership->isOwned(r.first) || ownership->isOwned(r.second)))
+            continue;
+
         for (uint32_t k : *byObject[obj]) {
             const Access &x = acc[k];
             if (!x.locations.test(r.location))
                 continue;
 
             if (!mhp.mhp(x.instr, r.first) || !mhp.mhp(x.instr, r.second))
+                continue;
+
+            if (ownership && ownership->isOwned(x.instr))
                 continue;
 
             if (isOrdered(mm, x.instr, r.first) || isOrdered(mm, x.instr, r.second))

@@ -126,7 +126,7 @@ std::vector<Finding> AnalysisRun::computeAtomicity() const {
     std::vector<Finding> out;
 
     auto candidates = findViolations(*_p, *_pta, _ls->getAccesses(),
-        *_mm, _syncEvents, *_mhp, _shared);
+        *_mm, _syncEvents, *_mhp, _shared, _ownership.get());
 
     for (size_t i=0; i < candidates.size(); i++) {
         const AtomicCandidate &a = candidates[i];
