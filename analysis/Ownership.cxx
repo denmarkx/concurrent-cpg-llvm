@@ -2,6 +2,7 @@
 #include "program/OperationSummary.h"
 #include "program/ProgramAnalysis.h"
 #include "llvm/ADT/DenseMap.h"
+#include "llvm/ADT/STLExtras.h"
 #include "llvm/ADT/SmallVector.h"
 #include "llvm/ADT/SparseBitVector.h"
 #include "llvm/Analysis/ValueTracking.h"
@@ -86,8 +87,8 @@ void Ownership::run() {
 
     // T: functions returning owned roots and params a function publishes
     //    lower lattice is owned or published
-    // TODO: i cannot exactly think of a good loop condition for this FP right now
-    for (unsigned int i=0; i < 20; i++) {
+    // summaries only move one way: publishing and links grow, all the others don't..
+    for (bool first = true;; first = false) {
         llvm::DenseSet<const llvm::Function *> returning;
         llvm::DenseSet<std::pair<const llvm::Function *, unsigned int>> publishing;
         llvm::DenseMap<const llvm::Argument*, bool> paramValid;
@@ -284,6 +285,41 @@ void Ownership::run() {
             }
         }
 
+        // keep everything published before:
+        for (const auto &x : _publishing)
+            publishing.insert(x);
+
+        for (const auto &[f, l] : _links) {
+            auto &to = newLinks[f];
+            for (const auto &x : l) {
+                if (!llvm::is_contained(to, x))
+                    to.push_back(x);
+            }
+        }
+
+        for (auto &[f, l]: newLinks) {
+            llvm::sort(l);
+        }
+
+        // for decreasing, a summary is kept only if it holds unchanged
+        auto keep = [&](llvm::DenseMap<const llvm::Function*, unsigned int> &cur,
+            llvm::DenseMap<const llvm::Function*, unsigned int> &prev) {
+
+            if (first)
+                return; // but only after the first time
+
+            llvm::SmallVector<const llvm::Function*, 8> drop;
+            for (const auto &[f, k] : cur) {
+                if (auto it = prev.find(f); it == prev.end() || it->second != k)
+                    drop.push_back(f);
+            }
+
+            for (const llvm::Function *f : drop)
+                cur.erase(f);
+        };
+        keep(newReturns, _returnsParam);
+        keep(newInner, _returnsInside);
+
         bool stable = returning.size() == _returning.size()
             && publishing.size() == _publishing.size()
             && deepOwned.size() == _deepParams.size()
@@ -292,13 +328,10 @@ void Ownership::run() {
             && newInner.size() == _returnsInside.size()
             && newLinks.size() == _links.size();
 
+        // llvm::errs() << "stable = " << stable << "\n";
         for (const auto &[f, l] : newLinks) {
             stable = stable && _links.count(f) && _links[f] == l;
         }
-        // llvm::errs() << "stable = " << stable << "\n";
-
-        for (const auto &x : publishing)
-            stable = stable && _publishing.contains(x);
         // llvm::errs() << "stable after publishing check " << stable << "\n";
 
         _returning = std::move(returning);
@@ -309,10 +342,7 @@ void Ownership::run() {
         _returnsInside = std::move(newInner);
         _links = std::move(newLinks);
 
-        // TODO: this is the fixpoint condition, but i need to read more on racerd
-        // + what it references to see if there is a time complexity for this
-        // and if they can guarantee termination
-        if (stable)
+        if (stable && !first)
             break;
     }
 
